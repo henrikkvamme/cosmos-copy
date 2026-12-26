@@ -6,37 +6,73 @@ Show agents what you like, from any site.
 
 TasteRef is a browser extension and a hosted MCP server for sharing design references with AI
 agents. Press Option+Shift+C on any web page to copy the image or video under your cursor, then
-paste it into Claude Code, Codex or another agent. On cosmos.so, press C to copy the element, like
-it and save it to a Cosmos collection. Agents connect to the MCP server to search your saved
-references, show a picker page, design from your choices and show variants on a canvas page.
-Saved-reference search works through a linked Cosmos account today.
+paste it into Claude Code, Codex or another agent. Each copy is saved to your vault, and your agent
+reads the vault through the MCP server: it searches your references, shows a picker page, designs
+from your choices and shows variants on a canvas page. Cosmos (cosmos.so) is an optional extra.
 
 ## Parts
 
 | Part | Path | What it does |
 | --- | --- | --- |
-| Extension | `extension/` | Extension for Brave, Chrome or Ardia. On cosmos.so, the `C` key copies the element under the cursor, or the open element page. On other sites, the shortcut (default Option+Shift+C) does. It likes the element and saves it to the collection. The popup shows what is on the clipboard; settings sit behind the gear. |
-| Native helper | `host/` | Swift program for native messaging. It downloads the media to `~/Downloads/Cosmos References` and puts the file on the macOS clipboard. Images also go on the clipboard as PNG data. An image from Cosmos gets a thin strip with its id at the bottom. |
+| Extension | `extension/` | Extension for Chrome, Brave or Ardia. It copies the image or video under the cursor to the clipboard, with an ID strip, and saves it to the vault. |
+| Native helper | `host/`, `install.sh` | The macOS helper of version 3. Version 4 does not use it. It goes away when version 4 is in the Chrome Web Store. |
 | MCP server | `server/` | MCP server over streamable HTTP, hosted at `https://tasteref.henrikkvamme.no`. The vault at `/mcp/<username>?key=<device key>` reads all your collections, searches all of Cosmos, saves references and runs the design flow (picker, contact sheets, canvas). A public collection is also open without login at `/mcp/<username>/<collection-slug>`. |
 
-## Install the extension (macOS)
+## Install the extension
 
-1. Run `./install.sh`. It builds the native helper and registers it with Brave, Chrome and Ardia.
-2. Open `brave://extensions`, turn on Developer mode, click "Load unpacked" and select `extension/`.
+1. Open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and select `extension/`.
    In Ardia, open Settings, turn on "Show advanced settings", open Extensions and use "Load unpacked extension".
    The extension ID is fixed (`gdkbjkepnfmnonhgfjmklmmnboiamdad`), because `manifest.json` has a `key`.
-3. Sign in to cosmos.so in the same browser.
-4. To change the shortcut for other sites, open `brave://extensions/shortcuts`. On cosmos.so the key is always `C`.
+2. The welcome page opens. Sign in there, or set up your agent: its login also connects the extension.
+3. To change a shortcut, open `chrome://extensions/shortcuts`.
 
 ## Use it
 
-- Hover an element on Cosmos, or open one, and press `C`. A toast confirms the copy. In a text field, `C` types a letter as usual.
-- Paste in an agent: an image pastes as an image, and a video pastes as an mp4 file.
-- A copied Cosmos image has a thin dark strip at the bottom with a label such as `cosmos 1850854004-65 · call note_references`: the id, two check digits, and the name of the tool that an agent calls. An agent with the vault reads the label and knows which reference it is. The reference in Cosmos does not change. Videos and images from other sites get no strip. For a video, the agent reads the id from the file name, such as `cosmos-1277394779.mp4`.
-- `C` puts one element on the clipboard and replaces what was there. `Shift+C` adds the element to the clipboard, and the toast shows how many it holds. An add after you copied something else starts a new batch.
-- On any other site, Option+Shift+C copies the image or video under the cursor (no like or save), and Option+Shift+A adds it. On cosmos.so these shortcuts work too.
-- Click the extension icon to see what is on the clipboard. Click a thumbnail to open it on Cosmos, or the x to take it off the clipboard.
-- The gear opens settings: the collection that copies go to ("New collection…" creates one), the like setting, the shortcut and the agent setup.
+- Hover an image or video and press Option+Shift+C. A toast confirms the copy. Paste it in your agent.
+- The picture has a thin dark strip at the bottom with a label such as
+  `tasteref t482019377215604-42 · call note_references`: the ID, two check digits, and the name of the
+  tool that the agent calls. The clipboard also holds the label as text, for an app that takes no picture.
+- A video pastes as a still frame with its strip. The agent reads the video from the vault.
+- Option+Shift+A adds one more reference. Chrome takes one picture at a time, so all of them become one
+  picture, and each part has its own strip. A plain copy starts again. The extension cannot see that
+  you copied something else in between, so start a new set with Option+Shift+C.
+- Click the extension icon to see the references of the last copy, or to take one out.
+- The gear opens the settings: how much of the vault is used, the vault, your account, and Cosmos.
+
+Before you sign in, and in a private window, the copy is what the screen shows, with no strip, and
+nothing goes to the server.
+
+### Cosmos
+
+"Connect Cosmos" in the settings asks for access to cosmos.so. Then `C` copies the element under the
+cursor, or the open element page, and `Shift+C` adds it. The copy is also liked and saved to a
+collection. The strip has the ID of the element, such as `cosmos 1850854004-65 · call note_references`.
+In a text field, `C` types a letter as usual. The extension sends your Cosmos login (the
+`csms_accessToken` cookie) to the server on startup, every 6 hours and when Cosmos renews it, so that
+your agents can read your collections. It lasts 7 days: visit cosmos.so now and then to keep it fresh.
+
+## How a copy works
+
+1. The extension takes the pixels of the element from the screen, before it shows anything itself.
+2. It asks the server for the original (`POST /copy`). When that takes more than 4 seconds or fails,
+   the pixels from the screen go on the clipboard and to the vault.
+3. It draws the strip. The long edge of the result is at most 2576 px.
+4. The page writes it to the clipboard. An `http:` page cannot, so a frame of the extension does it. A
+   page with `Permissions-Policy: clipboard-write=()` blocks both, so the popup opens for a moment.
+
+A page of our server can send the extension two messages: `{type: "status"}` gives
+`{ok, version, connected, device, lastCopyAt, shortcut}` (`lastCopyAt` in milliseconds or null), and
+`{type: "connect", code}` gives `{ok, device}` or `{ok: false, error, code}`.
+
+## Test the extension
+
+```
+nix shell nixpkgs#xvfb nixpkgs#openbox nixpkgs#xclip nixpkgs#xdotool nixpkgs#ffmpeg-headless \
+  -c node scripts/extension-test/run.mjs
+```
+
+It starts Chromium with the extension on private displays, against a fake server, and checks what is on
+the clipboard. It takes about a minute. `OUT=<folder>` keeps the pictures.
 
 ## Your vault
 
@@ -50,35 +86,16 @@ When you save a reference to your vault, TasteRef stores the file, the page addr
 
 ## Connect agents
 
-Open the extension and click the gear.
-
-1. Click "Connect account". A page opens: sign in with Google, check the Cosmos username and click
-   "Link". Your Cosmos account is now linked to your Google sign-in.
-2. Click "Copy setup prompt" and paste it into any agent. The prompt adds the server
-   `https://tasteref.henrikkvamme.no/mcp` and starts the sign-in. The URL holds no secret: the
-   agent's client opens the browser, and you allow it once. The account page
-   (`/account` on the server) lists the apps with access and removes them.
-
-For a host with no browser, click "Copy setup for a host with no browser". That URL holds this
-browser's device key, so keep it private.
-
-Claude Code gives the agent the server's own instructions. Codex does not, so in Codex and other
-clients the prompt also adds a short rule to the user-level instructions (Codex:
-`~/.codex/AGENTS.md`). The rule names the two tools that a task starts with, and the tool results
-carry the rest. Codex asks for approval when a Cosmos tool changes something; allow the tools if
-you run Codex unattended.
-
-The extension links your Cosmos login to the server from each browser. It sends the
-`csms_accessToken` cookie on install, on startup, every 6 hours and when Cosmos renews it. The
-token lasts 7 days: visit cosmos.so now and then to keep it fresh.
+Paste the prompt in [docs/setup-prompt.md](docs/setup-prompt.md) into Claude Code or Codex. It adds the
+server `https://tasteref.henrikkvamme.no/mcp` and starts the sign-in. The URL holds no secret. The
+account page (`/account` on the server) lists the apps with access and removes them.
 
 Vault tools: `list_collections`, `list_references`, `search_references`, `get_reference`,
 `search_cosmos`, `save_reference`, and the design flow tools `contact_sheet`, `start_picks`,
 `wait_for_picks`, `show_variants`, `note_references`, `note_result` and `clear_pick_history`.
 
-"Disconnect agents on this browser" revokes the key at once. The extension then stays
-disconnected until you click "Connect agents again", which makes a new key and a new setup URL.
-To remove everything, disconnect each browser and click "Delete account" on the account page.
+"Disconnect this browser" in the settings of the extension revokes the key of that browser. To remove
+everything, click "Delete account" on the account page.
 
 The server keeps the links in `DATA_DIR/links.json` and the sign-ins in `DATA_DIR/auth.db` (mode
 600), on the `cosmos-mcp-data` volume in Dokploy. The pick sessions, canvas boards, screenshots

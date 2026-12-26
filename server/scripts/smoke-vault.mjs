@@ -13,6 +13,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import sharp from "sharp";
 import { makeToken, startFakeCosmos } from "./fake-cosmos.mjs";
+import { freePort } from "./lib.mjs";
 
 const SERVER_DIR = fileURLToPath(new URL("..", import.meta.url));
 const OWNER = "1711980257";
@@ -32,7 +33,7 @@ function check(name, condition, detail) {
 
 const fake = await startFakeCosmos();
 const dataDir = await mkdtemp(join(tmpdir(), "tasteref-vault-"));
-const port = 4400 + Math.floor(Math.random() * 500);
+const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 let child;
 let output = "";
@@ -40,7 +41,7 @@ let output = "";
 async function startServer(env = {}) {
   child = spawn(process.execPath, ["dist/index.js"], {
     cwd: SERVER_DIR,
-    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, COSMOS_GRAPHQL_URL: fake.url, TRUST_PROXY: "0", KEY_FAILURE_LIMIT: "50", ...env },
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, COSMOS_GRAPHQL_URL: fake.url, TRUST_PROXY: "0", KEY_FAILURE_LIMIT: "50", VAULT_MIN_FREE_GB: "0", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout.on("data", (chunk) => (output += chunk));
@@ -146,7 +147,7 @@ try {
   const blueItem = items.find((item) => item.id === idBlue);
   {
     check("the list holds 2 items, newest first", items.length === 2 && items[0].id === idBlue, items.map((i) => i.id));
-    check("the item keeps the page facts", redItem.site === "dribbble.com" && redItem.pageTitle === "Red landing page" && redItem.alt === "hero section" && redItem.mime === "image/png" && redItem.width === 900);
+    check("the item keeps the page facts", redItem.site === "dribbble.com" && redItem.pageTitle === "Red landing page" && redItem.alt === "hero section" && redItem.mime === "image/webp" && redItem.bytes < red.length && redItem.width === 900);
     check("a javascript: source URL is dropped", redItem.sourceUrl === undefined, redItem.sourceUrl);
     const media = await readdir(join(dataDir, "vault", OWNER, "media"));
     const thumbs = await readdir(join(dataDir, "vault", OWNER, "thumb"));
@@ -166,10 +167,10 @@ try {
     const smallInfo = await sharp(Buffer.from(await small.arrayBuffer())).metadata();
     check("a small width gives the small still image", small.status === 200 && smallInfo.width === 640, smallInfo);
     const file = await fetch(`${base}/vault/f/${OWNER}/${redItem.fileKey}`);
-    check("the file link returns the same bytes", file.status === 200 && Buffer.from(await file.arrayBuffer()).equals(red) && file.headers.get("content-type") === "image/png");
+    check("the file link returns the stored smaller copy", file.status === 200 && (await file.arrayBuffer()).byteLength === redItem.bytes && file.headers.get("content-type") === "image/webp");
     const range = await fetch(`${base}/vault/f/${OWNER}/${redItem.fileKey}`, { headers: { range: "bytes=0-9" } });
-    check("a byte range works", range.status === 206 && (await range.arrayBuffer()).byteLength === 10 && range.headers.get("content-range") === `bytes 0-9/${red.length}`);
-    const badRange = await fetch(`${base}/vault/f/${OWNER}/${redItem.fileKey}`, { headers: { range: `bytes=${red.length + 5}-` } });
+    check("a byte range works", range.status === 206 && (await range.arrayBuffer()).byteLength === 10 && range.headers.get("content-range") === `bytes 0-9/${redItem.bytes}`);
+    const badRange = await fetch(`${base}/vault/f/${OWNER}/${redItem.fileKey}`, { headers: { range: `bytes=${redItem.bytes + 5}-` } });
     check("a range past the end gives 416", badRange.status === 416);
     const wrongKey = await fetch(`${base}/vault/f/${OWNER}/${randomBytes(32).toString("base64url")}`);
     check("a wrong file key gives 404", wrongKey.status === 404);
@@ -268,12 +269,18 @@ try {
       const idVideo = newId();
       const saved = await upload(key, { id: idVideo, kind: "video", pageUrl: "https://x.com/someone/status/1", pageTitle: "Motion test" }, bytes);
       check("upload of an MP4 works", saved.status === 200 && saved.body.id === idVideo, saved);
-      const item = JSON.parse(await readFile(join(dataDir, "vault", OWNER, "items.json"), "utf8")).items.find((i) => i.id === idVideo);
+      const readItem = async () => JSON.parse(await readFile(join(dataDir, "vault", OWNER, "items.json"), "utf8")).items.find((i) => i.id === idVideo);
+      let item = await readItem();
+      for (let attempt = 0; attempt < 200 && item?.pending !== undefined; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        item = await readItem();
+      }
+      check("the job that makes the video smaller ends", item?.pending === undefined && item.bytes <= bytes.length, item);
       check("the video has a size and the type from its bytes", item?.mime === "video/mp4" && item.width === 640 && item.height === 360, item);
       const poster = await fetch(`${base}/vault/t/${OWNER}/${item.fileKey}.jpg`);
       check("the video has a still image", poster.status === 200 && (await sharp(Buffer.from(await poster.arrayBuffer())).metadata()).width === 640);
       const part = await fetch(`${base}/vault/f/${OWNER}/${item.fileKey}`, { headers: { range: "bytes=100-" } });
-      check("the video answers an open byte range", part.status === 206 && part.headers.get("content-type") === "video/mp4" && (await part.arrayBuffer()).byteLength === bytes.length - 100);
+      check("the video answers an open byte range", part.status === 206 && part.headers.get("content-type") === "video/mp4" && (await part.arrayBuffer()).byteLength === item.bytes - 100);
       const got = await call(client, "get_reference", { id: idVideo });
       check("get_reference shows the video with its frame", !got.isError && imagesOf(got).length === 1 && /This reference is a video/.test(textOf(got)), textOf(got));
       const onlyVideos = await call(client, "search_references", { kind: "video" });

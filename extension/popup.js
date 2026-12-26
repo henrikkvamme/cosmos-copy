@@ -1,4 +1,5 @@
-import { DEFAULT_SETTINGS } from "./defaults.js";
+import { COSMOS_ACCESS, DEFAULT_SETTINGS, SERVER } from "./defaults.js";
+import { write, writeJob } from "./write.js";
 
 const NEW = "__new__";
 const $ = (id) => document.getElementById(id);
@@ -20,16 +21,7 @@ async function saveSettings(patch) {
   await chrome.storage.local.set({ settings: { ...(await settings()), ...patch } });
 }
 
-// ---- Tray: what is on the clipboard now ----
-
-// Small thumbnails from the Cosmos CDN; other sites give the image itself.
-function thumbUrl(url) {
-  try {
-    const u = new URL(url);
-    if (u.hostname === "cdn.cosmos.so") return `${u.origin}${u.pathname}?format=webp&w=240`;
-  } catch {}
-  return url;
-}
+// ---- Tray: the references of the last copy ----
 
 const X_ICON = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2 2 8"/></svg>';
 
@@ -40,26 +32,27 @@ function renderTray(items) {
       const cell = document.createElement("div");
       cell.className = "thumb";
       const link = document.createElement("a");
-      link.href = item.pageUrl ?? "#";
+      if (item.pageUrl) link.href = item.pageUrl;
       link.target = "_blank";
       link.rel = "noreferrer";
       link.title = item.pageUrl ?? "";
-      const isVideoFile = item.kind === "video" && /\.(mp4|webm|mov)(\?|$)/i.test(item.thumb ?? "");
-      const media = document.createElement(isVideoFile ? "video" : "img");
-      media.src = thumbUrl(item.thumb);
-      if (isVideoFile) Object.assign(media, { muted: true, preload: "metadata" });
-      else media.alt = "";
+      const media = document.createElement("img");
+      media.src = item.thumb;
+      media.alt = "";
       link.append(media);
       cell.append(link);
       if (item.kind === "video") cell.insertAdjacentHTML("beforeend", '<span class="play"></span>');
       const remove = document.createElement("button");
       remove.className = "remove";
-      remove.title = "Remove from the clipboard";
-      remove.setAttribute("aria-label", "Remove from the clipboard");
+      remove.title = "Remove from the copied picture";
+      remove.setAttribute("aria-label", "Remove from the copied picture");
       remove.innerHTML = X_ICON;
       remove.onclick = async () => {
         try {
-          renderTray((await ask({ type: "popup:remove", path: item.path })).items);
+          const { items: left, data, text } = await ask({ type: "popup:remove", part: item.part });
+          renderTray(left);
+          if (data) await write(data, text);
+          else await navigator.clipboard.writeText("");
         } catch (err) {
           trayError(err.message);
         }
@@ -70,7 +63,7 @@ function renderTray(items) {
   );
   $("empty").hidden = items.length > 0;
   $("count").classList.remove("error");
-  $("count").textContent = items.length ? `${items.length} on the clipboard` : "";
+  $("count").textContent = items.length > 1 ? `Your last copy: ${items.length} in one picture` : items.length ? "Your last copy" : "";
 }
 
 function trayError(text) {
@@ -79,132 +72,69 @@ function trayError(text) {
 }
 
 async function loadTray() {
-  // Grey squares at true size while the helper answers, so nothing moves when the items land.
-  const { batch } = await chrome.storage.session.get("batch");
-  const expected = Math.min(batch?.items?.length ?? 0, 9);
-  $("grid").replaceChildren(...Array.from({ length: expected }, () => Object.assign(document.createElement("div"), { className: "thumb loading" })));
   try {
     renderTray((await ask({ type: "popup:batch" })).items);
   } catch (err) {
     $("grid").replaceChildren();
-    const hint = err.message.includes("native messaging host") ? " Run install.sh in cosmos-copy." : "";
-    trayError(`Could not read the clipboard: ${err.message}.${hint}`);
+    trayError(err.message);
   }
 }
 
 // ---- Settings ----
-
-// Claude Code gives the agent the server's own instructions, so it needs the server only. Codex
-// does not, so other clients get a short rule that names the two tools a task starts with. The
-// tool results carry the rest of the flow. Tested with GPT-6 Luna in Codex on 2026-11-19.
-const RULE = `## Cosmos references
-
-- When an image in the chat has a dark strip at its bottom edge with a label such as \`cosmos 1850854004-65 · call note_references\`, call the tool \`note_references\` of the \`cosmos\` MCP server before other work, with \`task\` (the task in a few words) and \`pasted\` (the labels, such as \`["1850854004-65"]\`). The strip is not part of the design.
-- A file that I attach with a name such as \`cosmos-1277394779.mp4\` is also a reference: a video has no strip. Give its file name in \`pasted\`.
-- When you build from a reference, call \`note_references\` with the same \`task\`, the \`project\`, and the reference in \`used\` (why I chose it, what I like in it, how you use it, what changed). Do not ask me for this.
-- When I say that I do not want a reference or its result, or a reference was not used in the end, call \`note_references\` with it in \`rejected\` and the reason. Do not ask me for this.
-- When I ask for a new screen, page or UI and gave no such image, call the tool \`contact_sheet\` of the \`cosmos\` MCP server with source \`history\` first. Its result starts a flow where I pick references. Do not build before I picked.
-- Search the tools when they are not listed. Follow the steps in each tool result.`;
-
-// The normal setup: the URL holds no secret, and the client signs in through the browser (OAuth).
-function setupPrompt(url) {
-  return `Set up my Cosmos (cosmos.so) design references as an MCP server.
-
-Server: ${url}
-The server uses OAuth: I sign in with Google in the browser. The URL holds no secret.
-
-1. Add it at user scope with the name "cosmos". If a server with that name exists, replace it.
-   Claude Code: claude mcp add --transport http --scope user cosmos "${url}"
-   Codex: codex mcp add cosmos --url "${url}"
-   Other clients: add a streamable HTTP MCP server with that URL.
-2. Start the sign-in, and tell me to finish it in the browser.
-   Claude Code: claude mcp login cosmos (or I run /mcp and select cosmos)
-   Codex: codex mcp login cosmos
-3. Check that it connects (for example claude mcp list or codex mcp list).
-4. Claude Code is now ready. In Codex and every other client, also add this rule to my user-level instructions (Codex: ~/.codex/AGENTS.md). If the rule is there, replace it.
-
-${RULE}
-
-5. Tell me if I must restart the session to load it.`;
-}
-
-// For a host with no browser: the key in the URL is the login.
-function keyPrompt(url) {
-  return `Set up my Cosmos (cosmos.so) design references as an MCP server.
-
-Server: ${url}
-The key in the URL is the login. Keep the URL private: do not print it, log it or commit it.
-
-1. Add it at user scope with the name "cosmos". If a server with that name exists, replace it.
-   Claude Code: claude mcp add --transport http --scope user cosmos "${url}"
-   Codex: codex mcp add cosmos --url "${url}"
-   Other clients: add a streamable HTTP MCP server with that URL.
-2. Check that it connects (for example claude mcp list or codex mcp list).
-3. Claude Code is now ready. In Codex and every other client, also add this rule to my user-level instructions (Codex: ~/.codex/AGENTS.md). If the rule is there, replace it.
-
-${RULE}
-
-4. Tell me if I must restart the session to load it.`;
-}
 
 function showCurrent(current) {
   $("open").href = `https://www.cosmos.so/${current.username}/${current.slug}`;
   $("open").hidden = false;
 }
 
-async function loadAgents() {
+function showSignIn(show) {
+  for (const el of document.querySelectorAll(".signed-out")) el.hidden = !show;
+}
+
+const size = (bytes) => (bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(bytes / 1024 ** 2)} MB`);
+
+async function loadAccount() {
+  const { connected, device, link, pending, cosmos } = await ask({ type: "popup:account" });
+  showSignIn(!connected && !pending);
+  $("email").hidden = !device?.email;
+  $("email").textContent = device?.email ?? "";
+  $("vault").hidden = !device;
+  if (device) {
+    $("usage").textContent = `${size(device.usedBytes)} of ${size(device.limitBytes)}`;
+    $("meter").value = device.limitBytes ? Math.min(1, device.usedBytes / device.limitBytes) : 0;
+  }
+  $("open-vault").parentElement.hidden = !connected;
+  if (connected && !device) status("The server does not answer. Copies still work.", true);
+
+  // A disconnect that the server has not confirmed must end before anything else.
+  $("disconnect").hidden = !(connected || pending);
+  $("disconnect").textContent = pending ? "Try to disconnect again" : "Disconnect this browser";
+  if (pending) status("The disconnect is not finished.", true);
+  $("disconnect").onclick = async () => {
+    if (!pending && !confirm("New copies are then not saved to your vault. Disconnect this browser?")) return;
+    try {
+      await ask({ type: "popup:disconnect" });
+      status("Disconnected.");
+    } catch (err) {
+      status(err.message, true);
+    }
+    loadAccount().catch((err) => status(err.message, true));
+  };
+
+  $("cosmos-off").hidden = cosmos;
+  $("cosmos-on").hidden = !cosmos;
+  $("renew").hidden = !(cosmos && connected && link?.reason === "signed-out");
+  return cosmos;
+}
+
+async function loadCosmos() {
   try {
-    const { url, vaultUrl, keyUrl, link, connected } = await ask({ type: "popup:agents" });
-    $("open-vault").href = vaultUrl;
-    $("open-vault").hidden = !link?.ok;
-    const disconnected = link?.reason === "disconnected";
-    const pending = link?.reason === "unlink-pending";
-    $("renew").hidden = !(link?.reason === "signed-out");
-    // A disconnect the server has not confirmed must finish before anything else.
-    $("unlink").hidden = !(link?.ok || pending);
-    $("unlink").textContent = pending ? "Retry disconnect" : "Disconnect agents on this browser";
-    $("copy-prompt").hidden = pending;
-    if (pending) status("Disconnect is not finished. Old setup URLs may still work.", true);
-    // The step before the prompt: connect a Google account, so agents can sign in with it.
-    const mustConnect = link?.ok && connected === false;
-    $("agents-hint").textContent = mustConnect
-      ? "Connect a Google account first. Your agents then sign in with it, and the setup holds no secret."
-      : "Paste the prompt into any agent. The agent can then search your collections and all of Cosmos, and save to your collections.";
-    $("copy-prompt").textContent = disconnected ? "Connect agents again" : mustConnect ? "Connect account" : "Copy setup prompt";
-    $("copy-key-prompt").hidden = !link?.ok || connected === null;
-    $("copy-key-prompt").onclick = async () => {
-      await navigator.clipboard.writeText(keyPrompt(keyUrl));
-      status("Copied. This URL holds a key: keep it private.");
-    };
-    $("copy-prompt").onclick = async () => {
-      if (disconnected) {
-        await ask({ type: "popup:reconnect" });
-        status("Connected with a new key. Copy the setup prompt for your agents.");
-        return loadAgents();
-      }
-      if (mustConnect) {
-        // The page opens in a new tab and the popup closes. The next open shows the new state.
-        await ask({ type: "popup:connect" });
-        return;
-      }
-      // An old server cannot tell if an account is connected: the key URL is then the only way.
-      await navigator.clipboard.writeText(connected === null ? keyPrompt(keyUrl) : setupPrompt(url));
-      status(link?.ok ? "Copied. Paste it into your agent." : "Copied. Agents can connect when the link works again.");
-    };
-    $("copy-prompt").disabled = false;
-    if (link?.reason === "error") status(`Could not reach the agent server: ${link.error}`, true);
-    $("unlink").onclick = async () => {
-      if (!pending && !confirm("Agents set up from this browser lose access. Disconnect?")) return;
-      try {
-        await ask({ type: "popup:unlink" });
-        status("Disconnected. Agents set up from this browser have no access now.");
-      } catch (err) {
-        status(err.message, true);
-      }
-      loadAgents();
-    };
+    const { collections, current } = await ask({ type: "popup:collections" });
+    fillCollections(collections, current);
+    showCurrent(current);
   } catch (err) {
-    status(`Could not set up agents: ${err.message}`, true);
+    settingsLoaded = false;
+    status(`Could not reach Cosmos: ${err.message}`, true);
   }
 }
 
@@ -256,14 +186,18 @@ async function loadSettings() {
   $("like").onchange = () => saveSettings({ likeOnCopy: $("like").checked });
   $("save-other").checked = prefs.saveOtherSites;
   $("save-other").onchange = () => saveSettings({ saveOtherSites: $("save-other").checked });
-  loadAgents();
+  // The browser asks here, in the click. The worker does the rest when the permission lands, because
+  // the question of the browser can close the popup.
+  $("connect-cosmos").onclick = async () => {
+    if (!(await chrome.permissions.request(COSMOS_ACCESS))) return;
+    await loadAccount();
+    loadCosmos();
+  };
   try {
-    const { collections, current } = await ask({ type: "popup:collections" });
-    fillCollections(collections, current);
-    showCurrent(current);
+    if (await loadAccount()) await loadCosmos();
   } catch (err) {
     settingsLoaded = false;
-    status(`Could not reach Cosmos: ${err.message}`, true);
+    status(err.message, true);
   }
 }
 
@@ -274,6 +208,12 @@ function show(view) {
 }
 
 async function init() {
+  // The page of a copy can forbid the clipboard. The worker then opens the popup for the write.
+  if (await writeJob("popup")) {
+    await loadTray();
+    setTimeout(() => window.close(), 900);
+    return;
+  }
   $("gear").onclick = () => show("settings");
   $("back").onclick = () => show("tray");
   document.addEventListener("keydown", (e) => {
@@ -283,8 +223,15 @@ async function init() {
     }
   });
 
-  const [command] = (await chrome.commands.getAll()).filter((c) => c.name === "copy-reference");
-  const shortcut = command?.shortcut || "";
+  for (const [id, path] of [["open-welcome", "/welcome"], ["open-vault", "/vault"], ["open-account", "/account"]]) $(id).href = `${SERVER}${path}`;
+  for (const link of document.querySelectorAll(".sign-in")) link.href = `${SERVER}/welcome`;
+  // No request to the server for this: only the settings ask it.
+  const { account, unlinkPending } = await chrome.storage.local.get(["account", "unlinkPending"]);
+  showSignIn(!account && !unlinkPending);
+
+  const commands = await chrome.commands.getAll();
+  const shortcut = commands.find((c) => c.name === "copy-reference")?.shortcut || "";
+  $("empty-add").textContent = commands.find((c) => c.name === "add-reference")?.shortcut || "the add shortcut";
   $("shortcut").textContent = shortcut || "Set shortcut";
   $("empty-shortcut").textContent = shortcut || "the shortcut";
   $("shortcut").onclick = () => chrome.tabs.create({ url: "chrome://extensions/shortcuts" });

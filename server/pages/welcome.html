@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0d0d0e">
+  <title>Welcome to TasteRef</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/landing/landing.css">
+  <link rel="stylesheet" href="/assets/welcome.css">
+  <script type="module" src="/assets/welcome.js"></script>
+</head>
+<body>
+  <main class="welcome" data-state="loading">
+    <header>
+      <a class="brand" href="/">TasteRef</a>
+    </header>
+    <div id="view" aria-live="polite" aria-atomic="true">
+      <h1>Teach your&nbsp;agent your taste.</h1>
+      <p class="placeholder"></p>
+      <p class="loading"><span class="vh">Checking your browser…</span></p>
+    </div>
+    <noscript>Turn on JavaScript to set up TasteRef.</noscript>
+  </main>
+
+  <template id="setup">
+    <h1></h1>
+    <p id="instruction">Connect TasteRef to Claude&nbsp;Code, Codex or another agent.</p>
+    <button class="pill primary" id="copy" type="button">
+      <span>Copy setup</span>
+      <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="2" y="5" width="9" height="9" rx="2"/>
+        <path d="M5 5V4a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1"/>
+      </svg>
+    </button>
+    <p class="hint">Your agent opens the browser for one click.</p>
+    <button class="link" id="skip" type="button">Sign in with Google without an agent</button>
+  </template>
+
+  <template id="practice">
+    <h1>Copy your first reference.</h1>
+    <p id="hover">Hover over the picture and press</p>
+    <div class="keys" id="shortcut-keys"></div>
+    <img class="sample" width="960" height="640" alt="A lime lounge chair in a sunlit concrete room" tabindex="0" aria-describedby="hover shortcut-keys">
+  </template>
+
+  <template id="done">
+    <h1>You’re all set.</h1>
+    <div class="links">
+      <a href="/vault">Open your vault</a>
+      <a href="https://www.cosmos.so/">Explore Cosmos <span>(optional)</span></a>
+    </div>
+    <p class="hint" id="usage"></p>
+  </template>
+</body>
+</html>

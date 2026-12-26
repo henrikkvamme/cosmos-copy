@@ -1,18 +1,24 @@
 // The own vault: references that the user copied on sites other than Cosmos. The server keeps the
 // file, a still image and what the page said about it. An agent writes the description later.
 //
-// Layout, per owner (the Cosmos user id of the account, as in picks.ts):
+// Layout, per owner (the owner id of the account, see store.ts):
 //   DATA_DIR/vault/<owner>/items.json      the list, newest first
-//   DATA_DIR/vault/<owner>/media/<id>.<ext> the file as it was copied
+//   DATA_DIR/vault/<owner>/media/<id>.<ext> the stored file
 //   DATA_DIR/vault/<owner>/thumb/<id>.jpg   a still image, long edge at most 1568 px
+//
+// The stored file is a smaller copy of what the user copied, see compress.ts, or the original when
+// that is smaller. A picture is made smaller before the save answers. A video and an animated picture
+// are stored as they are, with "pending" in the list, and one job at a time replaces them later.
 
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rename, rm, stat, unlink } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
+import { compressPicture, compressVideo, MAX_PIXELS } from "./compress.js";
 import type { Reference } from "./cosmos.js";
+import type { DiskGuard, VaultLimits } from "./limits.js";
 import { writeFileAtomic } from "./store.js";
 
 export const OWN_ID_PATTERN = /^t\d{15}$/;
@@ -24,11 +30,12 @@ export const OWN_THUMB_URL = /^https?:\/\/[^/]+\/vault\/t\/[A-Za-z0-9_-]{1,64}\/
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 export const MAX_ITEMS = 5_000;
-export const MAX_OWNER_BYTES = 5 * 1024 * 1024 * 1024;
 const THUMB_LONG_EDGE = 1568;
 /** A second, small still image for grids. */
 export const SMALL_LONG_EDGE = 640;
 const FFMPEG_TIMEOUT_MS = 20_000;
+/** A job that ends the server each time must not run for ever. */
+const MAX_JOB_STARTS = 3;
 const MAX_TEXT = 300;
 const MAX_URL = 2_000;
 const MAX_DESCRIPTION = 600;
@@ -61,7 +68,9 @@ export interface OwnItem {
   kind: "image" | "video";
   ext: string;
   mime: string;
+  /** The size of the stored file. */
   bytes: number;
+  /** The hash of the original file, also when a smaller copy is stored: the same file copied twice is found. */
   sha256: string;
   width?: number;
   height?: number;
@@ -81,6 +90,29 @@ export interface OwnItem {
   tags?: string[];
   /** Ids of later copies of the same bytes. Their labels are in the user's clipboard, so they must resolve. */
   aliases?: string[];
+  /** The name of the stored file in media/, when it is not `<id>.<ext>`. */
+  file?: string;
+  /** The original is stored and waits for its smaller copy. The number of times that the job started. */
+  pending?: number;
+}
+
+/** What the bytes of a file say about it. */
+export interface CheckedFile {
+  type: { ext: string; mime: string };
+  sha256: string;
+  width: number;
+  height: number;
+  animated: boolean;
+  /** An animation that a smaller copy would stop, so the original is kept. */
+  keep?: true;
+  /** A video: its still frame, a JPEG file next to the file. The caller of check() deletes it. */
+  frame?: string;
+}
+
+export interface Usage {
+  references: number;
+  usedBytes: number;
+  limitBytes: number;
 }
 
 interface ItemsFile {
@@ -101,6 +133,7 @@ export class VaultError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code: string = "bad_file",
   ) {
     super(message);
   }
@@ -168,15 +201,50 @@ function hashFile(file: string): Promise<string> {
   });
 }
 
+/** True for an animated PNG: it has an "acTL" chunk before the picture data. sharp sees only its first frame. */
+async function isAnimatedPng(file: string): Promise<boolean> {
+  const handle = await open(file, "r");
+  try {
+    const head = Buffer.alloc(8);
+    // Chunks that can stand before the picture data are few. A colour profile can be large, so jump from one to the next.
+    for (let at = 8, chunks = 0; chunks < 200; chunks++) {
+      if ((await handle.read(head, 0, 8, at)).bytesRead < 8) return false;
+      const type = head.toString("latin1", 4, 8);
+      if (type === "acTL") return true;
+      if (type === "IDAT") return false;
+      at += head.readUInt32BE(0) + 12;
+    }
+    return false;
+  } finally {
+    await handle.close();
+  }
+}
+
 async function makeThumb(input: string | Buffer, target: string, longEdge = THUMB_LONG_EDGE): Promise<void> {
-  const data = await sharp(input, { limitInputPixels: 120_000_000, animated: false })
+  const data = await sharp(input, { limitInputPixels: MAX_PIXELS, animated: false })
     .rotate()
     .resize({ width: longEdge, height: longEdge, fit: "inside", withoutEnlargement: true })
     .flatten({ background: "#ffffff" })
     .jpeg({ quality: 85 })
     .toBuffer();
   await writeFileAtomic(target, data);
+}
 
+function usedBytes(items: OwnItem[]): number {
+  return items.reduce((sum, item) => sum + item.bytes, 0);
+}
+
+function siteOf(pageUrl: string | undefined): string | undefined {
+  try {
+    return pageUrl ? new URL(pageUrl).hostname.replace(/^www\./, "") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function sizeText(bytes: number): string {
+  const mb = bytes / 1024 / 1024;
+  return mb >= 1024 ? `${Math.round((mb / 1024) * 10) / 10} GB` : `${Math.round(mb)} MB`;
 }
 
 export class OwnVault {
@@ -187,10 +255,17 @@ export class OwnVault {
   private readonly waiting: Array<() => void> = [];
   /** False when ffmpeg is missing: videos are then refused. */
   ffmpeg = process.env.FFMPEG_PATH || "ffmpeg";
+  /** The number of threads of the one job that makes a video smaller. */
+  ffmpegThreads = Math.min(Math.max(Math.trunc(Number(process.env.VAULT_FFMPEG_THREADS ?? 2)) || 2, 1), 64);
+  private readonly jobs: { owner: string; id: string }[] = [];
+  private job: { owner: string; id: string; stop: AbortController } | undefined;
+  private stopped = false;
 
   constructor(
     dataDir: string,
     private readonly log: Log,
+    private readonly limits: VaultLimits,
+    private readonly disk: DiskGuard,
   ) {
     this.root = join(dataDir, "vault");
   }
@@ -201,7 +276,7 @@ export class OwnVault {
   }
 
   mediaPath(owner: string, item: OwnItem): string {
-    return join(this.dir(owner), "media", `${item.id}.${item.ext}`);
+    return join(this.dir(owner), "media", item.file ?? `${item.id}.${item.ext}`);
   }
 
   thumbPath(owner: string, item: OwnItem): string {
@@ -247,6 +322,9 @@ export class OwnVault {
       // A missing file is an empty vault. Any other failure must not turn into "empty" and then a write.
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+    // A save can have finished while this read the file: its list is the newer one.
+    const newer = this.files.get(owner);
+    if (newer) return newer;
     this.files.set(owner, file);
     return file;
   }
@@ -270,21 +348,33 @@ export class OwnVault {
     return (await this.load(owner)).items.find((item) => item.fileKey === fileKey);
   }
 
-  /**
-   * Takes a finished upload (a temporary file) into the vault. The temporary file is always gone
-   * after the call. The same bytes a second time return the item that exists.
-   */
-  async add(owner: string, meta: UploadMeta, temporary: string, stillOwner: () => boolean = () => true): Promise<{ item: OwnItem; existed: boolean }> {
-    // Decoding costs memory and CPU: a few at a time, and a short line.
+  limitOf(owner: string): number {
+    return this.limits.overrides.get(owner) ?? this.limits.defaultBytes;
+  }
+
+  async usage(owner: string): Promise<Usage> {
+    const { items } = await this.load(owner);
+    return { references: items.length, usedBytes: usedBytes(items), limitBytes: this.limitOf(owner) };
+  }
+
+  /** Runs the step in the queue of the owner when the vault holds nothing, so no save can come between. */
+  whenEmpty(owner: string, step: () => boolean): Promise<boolean> {
+    return this.queue(owner, async () => ((await this.load(owner)).items.length === 0 ? step() : false));
+  }
+
+  /** Throws when nothing may be saved now, because the disk of the server is almost full. */
+  async needRoom(): Promise<void> {
+    if (!(await this.disk.hasRoom())) throw new VaultError(507, "The server has too little free disk space, so it saves nothing now. Your vault is not the reason. Try again later.", "server_full");
+  }
+
+  /** Decoding costs memory and CPU: a few at a time, and a short line. */
+  private async inSlot<T>(step: () => Promise<T>): Promise<T> {
     if (this.working >= MAX_WORKING) {
-      if (this.waiting.length >= MAX_WAITING) {
-        await unlink(temporary).catch(() => undefined);
-        throw new VaultError(503, "The server is busy. Try again in a moment.");
-      }
+      if (this.waiting.length >= MAX_WAITING) throw new VaultError(503, "The server is busy. Try again in a moment.", "busy");
       await new Promise<void>((resolve) => this.waiting.push(resolve));
     } else this.working += 1;
     try {
-      return await this.take(owner, meta, temporary, stillOwner);
+      return await step();
     } finally {
       const next = this.waiting.shift();
       if (next) next();
@@ -292,127 +382,284 @@ export class OwnVault {
     }
   }
 
-  private async take(owner: string, meta: UploadMeta, temporary: string, stillOwner: () => boolean): Promise<{ item: OwnItem; existed: boolean }> {
-    try {
-      const { size } = await stat(temporary);
-      const limit = meta.kind === "video" ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-      if (size === 0) throw new VaultError(400, "The file is empty.");
-      if (size > limit) throw new VaultError(413, `The file is larger than ${limit / 1024 / 1024} MB.`);
+  /** Reads the type and the size of a file from its bytes, and the still frame of a video. Throws when the vault does not keep such a file. */
+  check(kind: "image" | "video", file: string): Promise<CheckedFile> {
+    return this.inSlot(() => this.inspect(kind, file));
+  }
 
-      // The slow work runs before the queue, so one large video does not hold the other saves.
-      const sha256 = await hashFile(temporary);
-      let type: { ext: string; mime: string } | undefined;
-      let width: number | undefined;
-      let height: number | undefined;
-      const thumbTemporary = `${temporary}.thumb`;
-      const smallTemporary = `${temporary}.small`;
-      try {
-        if (meta.kind === "image") {
-          const info = await sharp(temporary, { limitInputPixels: 120_000_000 }).metadata().catch(() => undefined);
-          type = info?.format ? IMAGE_TYPES[info.format === "heif" && info.compression === "av1" ? "avif" : info.format] : undefined;
-          if (!type || !info?.width || !info.height) throw new VaultError(415, "The file is not an image that the vault keeps (JPEG, PNG, WebP, GIF, AVIF).");
-          const turned = (info.orientation ?? 1) >= 5;
-          width = turned ? info.height : info.width;
-          height = turned ? info.width : info.height;
-          await makeThumb(temporary, thumbTemporary);
-          await makeThumb(thumbTemporary, smallTemporary, SMALL_LONG_EDGE);
-        } else {
-          type = videoType(await readHead(temporary, 16));
-          if (!type) throw new VaultError(415, "The file is not a video that the vault keeps (MP4, WebM, MOV).");
-          // The file comes from another site. ffmpeg reads this one local file with the demuxer of its
-          // type, and no network or second input: a playlist or a reference to another file fails.
-          const input = ["-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-f", type.ext === "webm" ? "matroska" : "mov"];
-          const output = ["-map", "0:v:0", "-frames:v", "1", "-q:v", "3", "-f", "image2"];
-          const frame = `${temporary}.frame.jpg`;
-          try {
-            // The first frame at or after 0.5 s, else the first frame of a shorter clip.
-            await run(this.ffmpeg, [...input, "-ss", "0.5", "-i", temporary, ...output, frame], FFMPEG_TIMEOUT_MS).catch(() =>
-              run(this.ffmpeg, [...input, "-i", temporary, ...output, frame], FFMPEG_TIMEOUT_MS),
-            );
-            const info = await sharp(frame, { limitInputPixels: 120_000_000 }).metadata();
-            width = info.width;
-            height = info.height;
-            await makeThumb(frame, thumbTemporary);
-            await makeThumb(thumbTemporary, smallTemporary, SMALL_LONG_EDGE);
-          } catch (error) {
-            if (error instanceof VaultError) throw error;
-            this.log({ level: "error", event: "vault_poster_failed", error: (error as Error).message.slice(0, 200) });
-            throw new VaultError(415, "The server could not read a frame of the video.");
-          } finally {
-            await unlink(frame).catch(() => undefined);
+  private async inspect(kind: "image" | "video", file: string): Promise<CheckedFile> {
+    const { size } = await stat(file);
+    const limit = kind === "video" ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+    if (size === 0) throw new VaultError(400, "The file is empty.");
+    if (size > limit) throw new VaultError(413, `The file is larger than ${limit / 1024 / 1024} MB.`, "too_large");
+    const sha256 = await hashFile(file);
+
+    if (kind === "image") {
+      const info = await sharp(file, { limitInputPixels: MAX_PIXELS }).metadata().catch(() => undefined);
+      const type = info?.format ? IMAGE_TYPES[info.format === "heif" && info.compression === "av1" ? "avif" : info.format] : undefined;
+      if (!type || !info?.width || !info.height) throw new VaultError(415, "The file is not an image that the vault keeps (JPEG, PNG, WebP, GIF, AVIF).");
+      const turned = (info.orientation ?? 1) >= 5;
+      return { type, sha256, width: turned ? info.height : info.width, height: turned ? info.width : info.height, animated: (info.pages ?? 1) > 1, ...(info.format === "png" && (await isAnimatedPng(file)) ? { keep: true } : {}) };
+    }
+
+    const type = videoType(await readHead(file, 16));
+    if (!type) throw new VaultError(415, "The file is not a video that the vault keeps (MP4, WebM, MOV).");
+    // The file comes from another site. ffmpeg reads this one local file with the demuxer of its
+    // type, and no network or second input: a playlist or a reference to another file fails.
+    const threads = ["-threads", String(this.ffmpegThreads)];
+    const input = ["-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", ...threads, "-f", type.ext === "webm" ? "matroska" : "mov"];
+    const output = ["-map", "0:v:0", "-frames:v", "1", "-q:v", "3", ...threads, "-f", "image2"];
+    const frame = `${file}.frame.jpg`;
+    try {
+      // The first frame at or after 0.5 s, else the first frame of a shorter clip.
+      await run(this.ffmpeg, [...input, "-ss", "0.5", "-i", file, ...output, frame], FFMPEG_TIMEOUT_MS)
+        .then(() => stat(frame))
+        .catch(() => run(this.ffmpeg, [...input, "-i", file, ...output, frame], FFMPEG_TIMEOUT_MS));
+      const info = await sharp(frame, { limitInputPixels: MAX_PIXELS }).metadata();
+      return { type, sha256, width: info.width, height: info.height, animated: false, frame };
+    } catch (error) {
+      await unlink(frame).catch(() => undefined);
+      this.log({ level: "error", event: "vault_poster_failed", error: (error as Error).message.slice(0, 200) });
+      throw new VaultError(415, "The server could not read a frame of the video.");
+    }
+  }
+
+  /**
+   * Takes a finished upload (a temporary file) into the vault. The temporary file is always gone
+   * after the call. The same bytes a second time return the item that exists.
+   *
+   * The limit counts what is stored. A picture has its final size here. A video and an animated
+   * picture get smaller later, so they are taken while the vault is not full, and the original counts
+   * until then. The vault can so go over its limit by one such file, and never by more.
+   *
+   * `checked`: the result of check() for this file, when the caller has it. Its frame stays.
+   */
+  async add(owner: string, meta: UploadMeta, temporary: string, stillOwner: () => boolean = () => true, checked?: CheckedFile): Promise<{ item: OwnItem; existed: boolean }> {
+    const files = { thumb: `${temporary}.thumb`, small: `${temporary}.small`, packed: `${temporary}.packed` };
+    let own: CheckedFile | undefined;
+    try {
+      await this.needRoom();
+      return await this.inSlot(async () => {
+        // The slow work runs before the queue, so one large file does not hold the other saves.
+        const info = checked ?? (own = await this.inspect(meta.kind, temporary));
+        const known = await this.known(owner, meta, info.sha256, stillOwner);
+        if (known) return known;
+        await this.needPlace(owner);
+        await makeThumb(info.frame ?? temporary, files.thumb);
+        await makeThumb(files.thumb, files.small, SMALL_LONG_EDGE);
+
+        const item: OwnItem = {
+          id: meta.id,
+          kind: meta.kind,
+          ext: info.type.ext,
+          mime: info.type.mime,
+          bytes: (await stat(temporary)).size,
+          sha256: info.sha256,
+          width: info.width,
+          height: info.height,
+          pageUrl: meta.pageUrl,
+          pageTitle: meta.pageTitle,
+          site: siteOf(meta.pageUrl),
+          alt: meta.alt,
+          sourceUrl: meta.sourceUrl,
+          savedAt: "",
+          fileKey: randomBytes(32).toString("base64url"),
+        };
+        let media = temporary;
+        if (meta.kind === "video" || info.animated) {
+          item.pending = 0;
+        } else if (!info.keep) {
+          const packed = await compressPicture(temporary, false).catch((error: unknown) => {
+            this.log({ level: "error", event: "vault_compress_failed", kind: item.kind, error: (error as Error).message.slice(0, 200) });
+            return undefined;
+          });
+          if (packed && packed.data.byteLength < item.bytes) {
+            await writeFile(files.packed, packed.data, { mode: 0o600 });
+            media = files.packed;
+            Object.assign(item, { ...IMAGE_TYPES.webp, bytes: packed.data.byteLength, width: packed.width, height: packed.height });
           }
         }
-
-        return await this.queue(owner, async () => {
-          // The upload took time. The browser can be unlinked and the account deleted since the key check.
-          if (!stillOwner()) throw new VaultError(401, "Missing or wrong device key.");
-          const file = await this.load(owner);
-          const used = file.items.some((item) => item.id === meta.id || item.aliases?.includes(meta.id));
-          const same = file.items.find((item) => item.sha256 === sha256);
-          if (same) {
-            if (same.id === meta.id || same.aliases?.includes(meta.id)) return { item: same, existed: true };
-            if (used) throw new VaultError(409, "A reference with this id exists.");
-            // The copy in the clipboard carries the new id: keep it as a second name of the item.
-            // An id on an earlier clipboard label never stops working: at the limit the save is refused.
-            if ((same.aliases?.length ?? 0) >= MAX_ALIASES) throw new VaultError(507, "This file is saved too many times.");
-            const named: OwnItem = { ...same, aliases: [...(same.aliases ?? []), meta.id] };
-            const next: ItemsFile = { version: 1, items: file.items.map((item) => (item === same ? named : item)) };
-            await this.write(owner, next);
-            this.files.set(owner, next);
-            return { item: named, existed: true };
-          }
-          if (used) throw new VaultError(409, "A reference with this id exists.");
-          if (file.items.length >= MAX_ITEMS) throw new VaultError(507, `The vault is full (${MAX_ITEMS} references). Delete some on the vault page.`);
-          if (file.items.reduce((sum, item) => sum + item.bytes, 0) + size > MAX_OWNER_BYTES) {
-            throw new VaultError(507, "The vault is full (5 GB). Delete some references on the vault page.");
-          }
-          let site: string | undefined;
-          try {
-            site = meta.pageUrl ? new URL(meta.pageUrl).hostname.replace(/^www\./, "") : undefined;
-          } catch {
-            site = undefined;
-          }
-          const item: OwnItem = {
-            id: meta.id,
-            kind: meta.kind,
-            ext: type!.ext,
-            mime: type!.mime,
-            bytes: size,
-            sha256,
-            width,
-            height,
-            pageUrl: meta.pageUrl,
-            pageTitle: meta.pageTitle,
-            site,
-            alt: meta.alt,
-            sourceUrl: meta.sourceUrl,
-            savedAt: new Date().toISOString(),
-            fileKey: randomBytes(32).toString("base64url"),
-          };
-          await mkdir(join(this.dir(owner), "media"), { recursive: true, mode: 0o700 });
-          await mkdir(join(this.dir(owner), "thumb"), { recursive: true, mode: 0o700 });
-          await rename(thumbTemporary, this.thumbPath(owner, item));
-          await rename(smallTemporary, this.smallThumbPath(owner, item));
-          await rename(temporary, this.mediaPath(owner, item));
-          // The list is written last: files without an entry are harmless, an entry without files is not.
-          const next: ItemsFile = { version: 1, items: [item, ...file.items] };
-          try {
-            await this.write(owner, next);
-          } catch (error) {
-            await unlink(this.thumbPath(owner, item)).catch(() => undefined);
-            await unlink(this.smallThumbPath(owner, item)).catch(() => undefined);
-            await unlink(this.mediaPath(owner, item)).catch(() => undefined);
-            throw error;
-          }
-          this.files.set(owner, next);
-          return { item, existed: false };
-        });
-      } finally {
-        await unlink(thumbTemporary).catch(() => undefined);
-        await unlink(smallTemporary).catch(() => undefined);
-      }
+        return await this.queue(owner, () => this.commit(owner, meta, item, { ...files, media }, stillOwner));
+      });
     } finally {
-      await unlink(temporary).catch(() => undefined);
+      for (const file of [temporary, files.thumb, files.small, files.packed, own?.frame]) if (file) await unlink(file).catch(() => undefined);
+    }
+  }
+
+  /** The item that already has these bytes or this copy. Adds the new id to it. Runs before the slow work and again in commit(). */
+  private known(owner: string, meta: UploadMeta, sha256: string, stillOwner: () => boolean): Promise<{ item: OwnItem; existed: true } | undefined> {
+    return this.queue(owner, () => this.findKnown(owner, meta, sha256, stillOwner));
+  }
+
+  private async findKnown(owner: string, meta: UploadMeta, sha256: string, stillOwner: () => boolean): Promise<{ item: OwnItem; existed: true } | undefined> {
+    // The upload took time. The browser can be unlinked and the account deleted since the key check.
+    if (!stillOwner()) throw new VaultError(401, "This browser is not connected any more.", "not_connected");
+    const file = await this.load(owner);
+    const holder = file.items.find((item) => item.id === meta.id || item.aliases?.includes(meta.id));
+    const same = file.items.find((item) => item.sha256 === sha256);
+    if (holder && holder === same) return { item: same, existed: true };
+    // The extension stopped waiting for /copy and sent the pixels of the screen for the same copy: the original is here.
+    if (holder && holder.id === meta.id && meta.sourceUrl && holder.sourceUrl === meta.sourceUrl) return { item: holder, existed: true };
+    if (holder) throw new VaultError(409, "A reference with this id exists.", "id_used");
+    if (!same) return undefined;
+    // The copy in the clipboard carries the new id: keep it as a second name of the item.
+    // An id on an earlier clipboard label never stops working: at the limit the save is refused.
+    if ((same.aliases?.length ?? 0) >= MAX_ALIASES) throw new VaultError(507, "This file is saved too many times.", "vault_full");
+    const named: OwnItem = { ...same, aliases: [...(same.aliases ?? []), meta.id] };
+    const next: ItemsFile = { version: 1, items: file.items.map((item) => (item === same ? named : item)) };
+    await this.write(owner, next);
+    this.files.set(owner, next);
+    return { item: named, existed: true };
+  }
+
+  /** Throws when the vault is full. `bytes`: the size of a file that has its final size. */
+  private async needPlace(owner: string, bytes = 0): Promise<void> {
+    const { items } = await this.load(owner);
+    if (items.length >= MAX_ITEMS) throw new VaultError(507, `The vault is full (${MAX_ITEMS} references). Delete some on the vault page.`, "vault_full");
+    const used = usedBytes(items);
+    const limit = this.limitOf(owner);
+    if (used >= limit || used + bytes > limit) throw new VaultError(507, `The vault is full (${sizeText(limit)}). Delete some references on the vault page.`, "vault_full");
+  }
+
+  /** In the queue of the owner: the checks that must see each earlier save, and then the write. */
+  private async commit(
+    owner: string,
+    meta: UploadMeta,
+    item: OwnItem,
+    files: { thumb: string; small: string; media: string },
+    stillOwner: () => boolean,
+  ): Promise<{ item: OwnItem; existed: boolean }> {
+    const known = await this.findKnown(owner, meta, item.sha256, stillOwner);
+    if (known) return known;
+    await this.needPlace(owner, item.pending === undefined ? item.bytes : 0);
+    const file = await this.load(owner);
+    item.savedAt = new Date().toISOString();
+    await mkdir(join(this.dir(owner), "media"), { recursive: true, mode: 0o700 });
+    await mkdir(join(this.dir(owner), "thumb"), { recursive: true, mode: 0o700 });
+    await rename(files.thumb, this.thumbPath(owner, item));
+    await rename(files.small, this.smallThumbPath(owner, item));
+    await rename(files.media, this.mediaPath(owner, item));
+    // The list is written last: files without an entry are harmless, an entry without files is not.
+    const next: ItemsFile = { version: 1, items: [item, ...file.items] };
+    try {
+      await this.write(owner, next);
+    } catch (error) {
+      await unlink(this.thumbPath(owner, item)).catch(() => undefined);
+      await unlink(this.smallThumbPath(owner, item)).catch(() => undefined);
+      await unlink(this.mediaPath(owner, item)).catch(() => undefined);
+      throw error;
+    }
+    this.files.set(owner, next);
+    if (item.pending !== undefined) this.startJob(owner, item.id);
+    return { item, existed: false };
+  }
+
+  // ---- The jobs that make videos and animated pictures smaller, one at a time ----
+
+  /** Takes up the jobs that a restart cut off. */
+  async resumeJobs(): Promise<number> {
+    let found = 0;
+    for (const entry of await readdir(this.root, { withFileTypes: true }).catch(() => [])) {
+      if (!entry.isDirectory() || !OWNER_PATTERN.test(entry.name)) continue;
+      const file = await this.load(entry.name).catch(() => undefined);
+      for (const item of [...(file?.items ?? [])].reverse()) {
+        if (item.pending === undefined) continue;
+        found += 1;
+        this.startJob(entry.name, item.id);
+      }
+    }
+    return found;
+  }
+
+  /** Ends the running job. A later start of the server takes it up again. */
+  stopJobs(): void {
+    this.stopped = true;
+    this.job?.stop.abort();
+  }
+
+  private startJob(owner: string, id: string): void {
+    this.jobs.push({ owner, id });
+    if (!this.job && !this.stopped) void this.runJobs();
+  }
+
+  private async runJobs(): Promise<void> {
+    for (let next = this.jobs.shift(); next && !this.stopped; next = this.jobs.shift()) {
+      this.job = { ...next, stop: new AbortController() };
+      await this.runJob(this.job).catch((error: unknown) => this.log({ level: "error", event: "vault_job_failed", error: (error as Error).message.slice(0, 200) }));
+      this.job = undefined;
+    }
+  }
+
+  /** Changes one item in the queue of the owner. Does nothing when the item is gone or has no open job. */
+  private changePending(owner: string, id: string, change: (item: OwnItem) => Promise<OwnItem>): Promise<OwnItem | undefined> {
+    return this.queue(owner, async () => {
+      const file = await this.load(owner);
+      const item = file.items.find((entry) => entry.id === id);
+      if (item?.pending === undefined) return undefined;
+      const changed = await change(item);
+      const next: ItemsFile = { version: 1, items: file.items.map((entry) => (entry === item ? changed : entry)) };
+      await this.write(owner, next);
+      this.files.set(owner, next);
+      return changed;
+    });
+  }
+
+  private async runJob({ owner, id, stop }: { owner: string; id: string; stop: AbortController }): Promise<void> {
+    const done = ({ pending: _pending, ...item }: OwnItem): OwnItem => item;
+    let giveUp = false;
+    const item = await this.changePending(owner, id, async (current) => {
+      giveUp = current.pending! >= MAX_JOB_STARTS;
+      return giveUp ? done(current) : { ...current, pending: current.pending! + 1 };
+    });
+    if (!item || giveUp) return;
+    const output = join(await this.tempDir(), `${randomBytes(12).toString("hex")}.job`);
+    try {
+      const source = this.mediaPath(owner, item);
+      let size = { width: item.width, height: item.height };
+      if (item.kind === "video") {
+        await compressVideo(this.ffmpeg, { file: source, ext: item.ext }, output, this.ffmpegThreads, stop.signal);
+        size = await this.videoSize(output);
+      } else {
+        const packed = await compressPicture(source, true);
+        await writeFile(output, packed.data, { mode: 0o600 });
+        size = { width: packed.width, height: packed.height };
+      }
+      const { size: bytes } = await stat(output);
+      if (bytes === 0) throw new Error("the copy is empty");
+      const type = item.kind === "video" ? VIDEO_TYPES.mp4! : IMAGE_TYPES.webp!;
+      const stored = await this.changePending(owner, id, async (current) => {
+        if (bytes >= current.bytes) return done(current);
+        const smaller: OwnItem = { ...done(current), ...type, ...size, bytes, file: `${id}.small.${type.ext}` };
+        // Another name than the original: the list always names a whole file, also after a crash here.
+        await rename(output, this.mediaPath(owner, smaller));
+        return smaller;
+      });
+      if (!stored) return;
+      if (stored.file) await unlink(source).catch(() => undefined);
+      this.log({ event: "vault_compressed", kind: item.kind, from: item.bytes, to: stored.bytes });
+    } catch (error) {
+      if (this.stopped) {
+        // The end of the server is not a failure of the job.
+        await this.changePending(owner, id, async (current) => ({ ...current, pending: Math.max(current.pending! - 1, 0) }));
+        return;
+      }
+      // The original stays. Nothing to change when the item was deleted.
+      const kept = await this.changePending(owner, id, async (current) => done(current));
+      if (kept) this.log({ level: "error", event: "vault_compress_failed", kind: item.kind, error: (error as Error).message.slice(0, 200) });
+    } finally {
+      await unlink(output).catch(() => undefined);
+    }
+  }
+
+  /** The size of a video that this server made. */
+  private async videoSize(file: string): Promise<{ width: number; height: number }> {
+    const frame = `${file}.jpg`;
+    try {
+      await run(this.ffmpeg, ["-v", "error", "-nostdin", "-y", "-f", "mov", "-i", file, "-frames:v", "1", "-f", "image2", frame], FFMPEG_TIMEOUT_MS);
+      const { width, height } = await sharp(frame).metadata();
+      return { width, height };
+    } finally {
+      await unlink(frame).catch(() => undefined);
     }
   }
 
@@ -442,6 +689,7 @@ export class OwnVault {
       const next: ItemsFile = { version: 1, items: file.items.filter((entry) => entry !== item) };
       await this.write(owner, next);
       this.files.set(owner, next);
+      if (this.job?.owner === owner && this.job.id === id) this.job.stop.abort();
       await unlink(this.mediaPath(owner, item)).catch(() => undefined);
       await unlink(this.thumbPath(owner, item)).catch(() => undefined);
       await unlink(this.smallThumbPath(owner, item)).catch(() => undefined);
@@ -454,9 +702,11 @@ export class OwnVault {
     if (!OWNER_PATTERN.test(owner)) return Promise.resolve();
     return this.queue(owner, async () => {
       this.files.delete(owner);
+      if (this.job?.owner === owner) this.job.stop.abort();
       await rm(this.dir(owner), { recursive: true, force: true }).catch((error: unknown) =>
         this.log({ level: "error", event: "vault_delete_failed", error: (error as Error).message }),
       );
+      this.files.delete(owner);
     });
   }
 

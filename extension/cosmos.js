@@ -1,4 +1,4 @@
-// Cosmos access, with Henrik's cosmos.so session cookies.
+// Cosmos access, with the person's cosmos.so session cookies.
 // Cosmos uses persisted GraphQL queries. The hashes come from the Cosmos web
 // bundle (assets/graphql-*.js, names from assets/api-*.js). If Cosmos changes
 // them, the calls fail with a clear error and copying to the clipboard still works.
@@ -64,7 +64,7 @@ export const cosmos = {
     return pendingLikes.get(key);
   },
 
-  // Finds Henrik's collection by name, or creates it as a public collection.
+  // Finds the person's collection by name, or creates it as a public collection.
   async collection(name) {
     const { id: userId, username } = await me();
     const slug = slugify(name);
@@ -82,7 +82,7 @@ export const cosmos = {
     return { id: cluster.id, name, slug: cluster.slug ?? slug, username };
   },
 
-  // Henrik's collections, for the "Save to" menu. An empty search term lists them all.
+  // The person's collections, for the "Save to" menu. An empty search term lists them all.
   async collections() {
     const { id: userId, username } = await me();
     const data = await graphql(QUERIES.searchClusters, { userId, searchTerm: "" });

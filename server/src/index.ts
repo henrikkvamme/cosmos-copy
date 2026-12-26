@@ -2,12 +2,14 @@
 //
 //   POST /mcp/:username/:slug   MCP endpoint for the public Cosmos collection cosmos.so/<username>/<slug>.
 //                               Anonymous. It never uses a linked token.
-//   POST /mcp/:username?key=…   The vault: all collections of a linked account. Needs a device key.
 //   POST /mcp                   The vault of the signed-in user (OAuth, see auth.ts). No secret in the URL.
+//   POST /mcp/:username?key=…   The vault of a linked Cosmos account, with a device key. For old setups.
 //   /api/auth/*, /.well-known/* Sign-in with Google and OAuth for MCP clients (auth.ts).
 //   /login, /account, …         The pages of a signed-in person (account.ts).
-//   POST /link                  {token, deviceKey, deviceName}: link a device and relay the Cosmos token.
-//   POST /unlink                {deviceKey}: remove a device.
+//   /device, POST /copy         The browser extension (deviceroutes.ts), with the header x-device-key.
+//   POST /link                  {token, deviceName}: connect Cosmos and relay its token.
+//   POST /unlink                Remove a browser.
+//                               The device key is in the header, or in "deviceKey" from an old extension.
 //   /p/<id>, /v/<id>, /u/<id>   Picker page, variants canvas and screenshot upload (see pages.ts).
 //   GET  /health                "ok"
 //   GET  /                      usage
@@ -20,14 +22,17 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AccountPages } from "./account.js";
 import { createAuth, type Auth } from "./auth.js";
 import { CosmosError, getCollection, JWT_PATTERN, SLUG_PATTERN, USERNAME_PATTERN, type Collection } from "./cosmos.js";
+import { DeviceRoutes, DEVICE_KEY_PATTERN, fromWebPage, NOT_CONNECTED } from "./deviceroutes.js";
+import { Downloader, type DownloadOptions } from "./download.js";
 import { setLocalSource } from "./image.js";
+import { DiskGuard, readLimits } from "./limits.js";
 import { buildInstructions, buildServer } from "./mcp.js";
 import { OwnVault } from "./ownvault.js";
 import { Landing } from "./landing.js";
 import { Pages } from "./pages.js";
 import { PickStore } from "./picks.js";
 import { clientIp, RateLimiter } from "./ratelimit.js";
-import { isExpired, jwtExpiry, LinkStore, TooManyDevicesError } from "./store.js";
+import { isExpired, jwtExpiry, LinkStore, TooManyDevicesError, UnknownDeviceError, type Account } from "./store.js";
 import { buildVaultServer, fetchMe } from "./vault.js";
 import { VaultRoutes } from "./vaultroutes.js";
 
@@ -45,7 +50,6 @@ const ALLOWED_USERS = new Set(
     .map((name) => name.trim().toLowerCase())
     .filter(Boolean),
 );
-const DEVICE_KEY_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 
 const store = new LinkStore(DATA_DIR);
 const picks = new PickStore(DATA_DIR);
@@ -58,7 +62,7 @@ const keyFailureLimiter = new RateLimiter(Number(process.env.KEY_FAILURE_LIMIT ?
 
 /** MCP requests of one signed-in user. */
 const userLimiter = new RateLimiter(Number(process.env.USER_RATE_LIMIT ?? 600), 15 * 60_000);
-/** /connect/start and the connect endpoint, per IP. */
+/** /connect/start, the connect endpoint and POST /device, per IP. */
 const connectLimiter = new RateLimiter(Number(process.env.CONNECT_RATE_LIMIT ?? 30), 15 * 60_000);
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -71,10 +75,20 @@ if (TEST_LOGIN && (process.env.NODE_ENV === "production" || !PUBLIC_URL || !LOOP
   throw new Error("AUTH_TEST_LOGIN needs a loopback PUBLIC_URL and a process that is not in production mode.");
 }
 
-const NOT_LINKED =
-  "The user is signed in, but no Cosmos account is linked to this sign-in yet, so the tools cannot work. " +
-  "Tell the user: install the TasteRef browser extension, sign in on cosmos.so, open the extension and click " +
-  '"Connect account". Then call the tool again. No restart is needed.';
+/**
+ * Tests only, with the same guard: host names that POST /copy resolves to given addresses, and the
+ * loopback port that stands for each public address after the address check.
+ */
+function downloadOptions(): DownloadOptions {
+  const ownHost = PUBLIC_URL ? new URL(PUBLIC_URL).hostname : undefined;
+  if (!TEST_LOGIN || !process.env.COPY_TEST_PORT) return { ownHost };
+  const hosts = JSON.parse(process.env.COPY_TEST_HOSTS ?? "{}") as Record<string, string[]>;
+  const port = Number(process.env.COPY_TEST_PORT);
+  return {
+    resolve: async (host) => (hosts[host] ?? []).map((address) => ({ address, family: address.includes(":") ? 6 : 4 })),
+    dial: () => ({ address: { address: "127.0.0.1", family: 4 }, port }),
+  };
+}
 
 let auth: Auth | undefined;
 let accountPages: AccountPages | undefined;
@@ -85,14 +99,15 @@ MCP endpoint (Streamable HTTP, stateless, no login):
   POST /mcp/<username>/<slug>     for the collection https://www.cosmos.so/<username>/<slug>
   Tools: search_references, list_references, get_reference.
 
-Vault of a linked account (needs the device key from the browser extension):
-  POST /mcp/<username>?key=<deviceKey>
-  Tools: list_collections, list_references, search_references, get_reference, search_cosmos, save_reference,
-  contact_sheet, start_picks, wait_for_picks, show_variants, note_references, note_result, clear_pick_history.
-
-Vault of a signed-in user (sign in with Google, then link Cosmos from the extension):
+Your own vault (sign in with Google; the TasteRef browser extension fills it):
   POST /mcp
   Account page: GET /account
+  Tools: list_collections, list_references, search_references, get_reference, search_cosmos, save_reference,
+  describe_references, contact_sheet, start_picks, wait_for_picks, show_variants, note_references, note_result,
+  clear_pick_history.
+
+The same vault with a device key of a linked Cosmos account, for old setups:
+  POST /mcp/<username>?key=<deviceKey>
 
 Add it to Claude Code:
   claude mcp add --transport http cosmos https://<this-host>/mcp/<username>/<slug>
@@ -106,10 +121,12 @@ function log(fields: Record<string, unknown>): void {
 
 const pages = new Pages(picks, log);
 const landing = new Landing();
-/** The references from other sites. */
-const ownVault = new OwnVault(DATA_DIR, log);
+/** The references that people copied. */
+const limits = readLimits(process.env, log);
+const ownVault = new OwnVault(DATA_DIR, log, limits, new DiskGuard(DATA_DIR, limits.minFreeBytes, log));
 setLocalSource((url) => ownVault.thumbOfUrl(url));
 const vaultRoutes = new VaultRoutes(ownVault, store, keyFailureLimiter, log);
+const deviceRoutes = new DeviceRoutes(store, ownVault, () => auth, new Downloader(downloadOptions()), connectLimiter, keyFailureLimiter, log);
 
 /** The origin of this server as the client sees it, for links in tool results. */
 function baseUrl(req: IncomingMessage): string {
@@ -193,7 +210,22 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse, username: st
   return methods;
 }
 
-/** The vault. Every request needs a device key of this username, because its reads use the account token. */
+/** The tools of one account. */
+function vaultServer(account: Account, req: IncomingMessage): McpServer {
+  const { owner, cosmos } = account;
+  return buildVaultServer({
+    owner,
+    cosmos: cosmos && { ...cosmos },
+    token: () => store.token(owner, log)?.token,
+    dropToken: (token) => store.dropToken(owner, token, log),
+    own: ownVault,
+    picks,
+    baseUrl: baseUrl(req),
+    log,
+  });
+}
+
+/** The vault with a device key. Every request needs a key of this username, because its reads use the account token. */
 async function handleVault(req: IncomingMessage, res: ServerResponse, username: string, key: string | null, ip: string): Promise<string[]> {
   if (keyFailureLimiter.blocked(ip)) {
     sendRpcError(res, 429, -32000, "Too many requests with a wrong key. Try again later.", { "retry-after": "900" });
@@ -212,21 +244,11 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, username: 
   }
   const read = await readRpcBody(req, res);
   if (!read) return [];
-  const server = buildVaultServer({
-    username: account.username,
-    userId: account.userId,
-    token: () => store.token(account.userId, log)?.token,
-    dropToken: (token) => store.dropToken(account.userId, token, log),
-    own: ownVault,
-    picks,
-    baseUrl: baseUrl(req),
-    log,
-  });
-  await serve(req, res, server, read.body);
+  await serve(req, res, vaultServer(account, req), read.body);
   return rpcMethods(read.body);
 }
 
-/** The vault of the signed-in user. The bearer token names the user, and the store names the Cosmos account. */
+/** The vault of the signed-in user. The bearer token names the user, and the store names the account. */
 async function handleSignedIn(req: IncomingMessage, res: ServerResponse): Promise<string[]> {
   if (!auth) {
     sendRpcError(res, 503, -32000, "Sign-in is not set up on this server. Use the MCP URL with the device key from the TasteRef extension.");
@@ -249,37 +271,17 @@ async function handleSignedIn(req: IncomingMessage, res: ServerResponse): Promis
   const read = await readRpcBody(req, res);
   if (!read) return [];
   const methods = rpcMethods(read.body);
-  const account = store.accountOfUser(checked.userId);
-  if (!account) {
-    // The same tools as a linked user gets, so the client's tool list stays right after the link.
-    // A tool call gets the reason and the fix.
-    const calls = (Array.isArray(read.body) ? read.body : [read.body]).filter(
-      (message): message is { id: string | number; method: string } =>
-        Boolean(message) && typeof message === "object" && (message as { method?: unknown }).method === "tools/call" && (message as { id?: unknown }).id !== undefined,
-    );
-    if (calls.length) {
-      const results = calls.map((call) => ({ jsonrpc: "2.0", id: call.id, result: { content: [{ type: "text", text: NOT_LINKED }], isError: true } }));
-      sendJson(res, 200, Array.isArray(read.body) ? results : results[0]);
-      return methods;
-    }
-    const server = buildVaultServer(
-      { username: "the user", userId: "", token: () => undefined, dropToken: () => undefined, picks, baseUrl: baseUrl(req), log },
-      `This server gives access to the Cosmos (cosmos.so) vault of the signed-in user. ${NOT_LINKED}`,
-    );
-    await serve(req, res, server, read.body);
-    return methods;
+  let account: Account;
+  try {
+    // A new person has a vault from the first request on.
+    account = await store.personAccount(checked.userId);
+  } catch (error) {
+    log({ level: "error", event: "store_write_failed", error: (error as Error).message });
+    sendRpcError(res, 503, -32000, "The server cannot store your account now. Try again later.", { "retry-after": "60" });
+    return [];
   }
-  const server = buildVaultServer({
-    username: account.username,
-    userId: account.userId,
-    token: () => store.token(account.userId, log)?.token,
-    dropToken: (token) => store.dropToken(account.userId, token, log),
-    own: ownVault,
-    picks,
-    baseUrl: baseUrl(req),
-    log,
-  });
-  await serve(req, res, server, read.body);
+  store.sawAgent(account.owner, checked.userId, checked.clientId, log);
+  await serve(req, res, vaultServer(account, req), read.body);
   return methods;
 }
 
@@ -287,9 +289,15 @@ function readField(body: unknown, name: string): unknown {
   return body && typeof body === "object" ? (body as Record<string, unknown>)[name] : undefined;
 }
 
+/** The device key of /link and /unlink. The extension sends it in the header since version 4, and before that in the body. */
+function linkKey(req: IncomingMessage, body: unknown): string | undefined {
+  const key = req.headers["x-device-key"] ?? readField(body, "deviceKey");
+  return typeof key === "string" && DEVICE_KEY_PATTERN.test(key) ? key : undefined;
+}
+
 async function handleLink(req: IncomingMessage, res: ServerResponse, ip: string): Promise<void> {
-  if (!linkLimiter.hit(ip)) return sendJson(res, 429, { error: "Too many link requests. Try again later." }, { "retry-after": "900" });
-  if (!store.writable) return sendJson(res, 503, { error: "The server cannot store links now." });
+  if (!linkLimiter.hit(ip)) return sendJson(res, 429, { error: "Too many link requests. Try again later.", code: "rate_limited" }, { "retry-after": "900" });
+  if (!store.writable) return sendJson(res, 503, { error: "The server cannot store links now.", code: "unavailable" });
   let body: unknown;
   try {
     body = await readJson(req, MAX_LINK_BODY_BYTES);
@@ -297,15 +305,18 @@ async function handleLink(req: IncomingMessage, res: ServerResponse, ip: string)
     return sendJson(res, 400, { error: "The body must be JSON, at most 16 KB." });
   }
   const token = readField(body, "token");
-  const deviceKey = readField(body, "deviceKey");
+  const deviceKey = linkKey(req, body);
   const rawName = readField(body, "deviceName");
   if (typeof token !== "string" || token.length < 20 || token.length > 8192) {
     return sendJson(res, 400, { error: "token must be the Cosmos access token (a string)." });
   }
-  if (typeof deviceKey !== "string" || !DEVICE_KEY_PATTERN.test(deviceKey)) {
+  if (!deviceKey) {
     return sendJson(res, 400, { error: "deviceKey must be 32 to 128 characters of A-Z, a-z, 0-9, - and _." });
   }
   const deviceName = typeof rawName === "string" ? rawName.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 100) : "";
+  // Only an old extension may open an account with a Cosmos login alone. A new one connects first.
+  const connectedOnly = req.headers["x-device-key"] !== undefined;
+  if (connectedOnly && !store.accountOfKey(deviceKey, log)) return sendJson(res, 401, NOT_CONNECTED);
   if (!JWT_PATTERN.test(token)) return sendJson(res, 400, { error: "token is not a Cosmos access token (a JWT)." });
   const exp = jwtExpiry(token);
   if (exp === undefined) return sendJson(res, 400, { error: "token is not a Cosmos access token (a JWT with exp)." });
@@ -317,59 +328,61 @@ async function handleLink(req: IncomingMessage, res: ServerResponse, ip: string)
   } catch (error) {
     if (error instanceof CosmosError && error.code === "auth") {
       log({ event: "link_refused", reason: "cosmos_refused_token" });
-      return sendJson(res, 401, { error: "Cosmos does not accept the token." });
+      return sendJson(res, 401, { error: "Cosmos does not accept the token.", code: "cosmos_refused" });
     }
     log({ level: "error", event: "link_failed", code: error instanceof CosmosError ? error.code : "unknown" });
-    return sendJson(res, 502, { error: "Could not check the token with Cosmos. Try again later." });
+    return sendJson(res, 502, { error: "Could not check the token with Cosmos. Try again later.", code: "unavailable" });
   }
   if (ALLOWED_USERS.size > 0 && !ALLOWED_USERS.has(me.username.toLowerCase())) {
     log({ event: "link_refused", reason: "user_not_allowed" });
-    return sendJson(res, 403, { error: "This server does not link that Cosmos account." });
+    return sendJson(res, 403, { error: "This server does not link that Cosmos account.", code: "not_allowed" });
   }
 
   let result;
   try {
-    result = store.link({ username: me.username, userId: me.id, token: { token, exp }, deviceKey, deviceName: deviceName || "Unnamed device" });
+    result = await store.link({ username: me.username, userId: me.id, token: { token, exp }, deviceKey, deviceName: deviceName || "Unnamed device", connectedOnly });
   } catch (error) {
-    if (error instanceof TooManyDevicesError) return sendJson(res, 409, { error: error.message });
+    if (error instanceof TooManyDevicesError) return sendJson(res, 409, { error: error.message, code: "too_many_devices" });
+    // The browser was removed while Cosmos answered.
+    if (error instanceof UnknownDeviceError) return sendJson(res, 401, NOT_CONNECTED);
     throw error;
   }
   try {
     await store.save();
   } catch (error) {
     log({ level: "error", event: "store_write_failed", error: error instanceof Error ? error.message : String(error) });
-    return sendJson(res, 503, { error: "The server could not store the link." });
+    return sendJson(res, 503, { error: "The server could not store the link.", code: "unavailable" });
   }
   const stored = result.account.token;
   log({
     event: "linked",
-    username: result.account.username,
+    username: me.username,
     devices: result.account.devices.length,
     deviceAdded: result.deviceAdded,
     tokenUpdated: result.tokenUpdated,
   });
   sendJson(res, 200, {
     ok: true,
-    username: result.account.username,
-    userId: result.account.userId,
+    username: me.username,
+    userId: me.id,
     deviceName: deviceName || "Unnamed device",
     deviceAdded: result.deviceAdded,
     tokenUpdated: result.tokenUpdated,
     tokenExpiresAt: stored ? new Date(stored.exp * 1000).toISOString() : null,
-    mcpPath: `/mcp/${result.account.username}`,
+    mcpPath: `/mcp/${me.username}`,
   });
 }
 
 async function handleUnlink(req: IncomingMessage, res: ServerResponse, ip: string): Promise<void> {
-  if (!linkLimiter.hit(ip)) return sendJson(res, 429, { error: "Too many requests. Try again later." }, { "retry-after": "900" });
+  if (!linkLimiter.hit(ip)) return sendJson(res, 429, { error: "Too many requests. Try again later.", code: "rate_limited" }, { "retry-after": "900" });
   let body: unknown;
   try {
     body = await readJson(req, MAX_LINK_BODY_BYTES);
   } catch {
     return sendJson(res, 400, { error: "The body must be JSON, at most 16 KB." });
   }
-  const deviceKey = readField(body, "deviceKey");
-  if (typeof deviceKey !== "string" || !DEVICE_KEY_PATTERN.test(deviceKey)) {
+  const deviceKey = linkKey(req, body);
+  if (!deviceKey) {
     return sendJson(res, 400, { error: "deviceKey must be 32 to 128 characters of A-Z, a-z, 0-9, - and _." });
   }
   const removed = store.unlink(deviceKey);
@@ -379,7 +392,7 @@ async function handleUnlink(req: IncomingMessage, res: ServerResponse, ip: strin
     await store.save();
   } catch (error) {
     log({ level: "error", event: "store_write_failed", error: error instanceof Error ? error.message : String(error) });
-    return sendJson(res, 503, { error: "The server could not store the change." });
+    return sendJson(res, 503, { error: "The server could not store the change.", code: "unavailable" });
   }
   log({ event: "unlinked", removed });
   sendJson(res, 200, { ok: true, removed });
@@ -416,9 +429,11 @@ const httpServer = createServer((req, res) => {
     if (landing.handle(req, res, path)) return;
     if (path === "/link" || path === "/unlink") {
       if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed. Use POST." }, { allow: "POST" });
+      if (fromWebPage(req)) return sendJson(res, 403, { error: "Only the TasteRef extension can use this address.", code: "wrong_origin" });
       const ip = clientIp(req);
       return path === "/link" ? handleLink(req, res, ip) : handleUnlink(req, res, ip);
     }
+    if (await deviceRoutes.handle(req, res, path, clientIp(req))) return;
     if (auth?.owns(path)) return auth.handle(req, res);
     if (accountPages && (await accountPages.handle(req, res, path, clientIp(req)))) return;
     if (await pages.handle(req, res, path, clientIp(req))) return;
@@ -466,16 +481,19 @@ httpServer.headersTimeout = 15_000;
 httpServer.setTimeout(REQUEST_TIMEOUT_MS + 5_000);
 
 // An account with no device and no user is deleted. Its picker links, canvases and history go with it.
-store.onAccountDeleted = (userId) => {
-  void picks.deleteOwner(userId, log);
-  void ownVault.deleteOwner(userId);
+store.onAccountDeleted = (owner) => {
+  void picks.deleteOwner(owner, log);
+  void ownVault.deleteOwner(owner);
 };
+store.whenEmpty = async (owner, step) => !(await picks.hasData(owner)) && ownVault.whenEmpty(owner, () => !picks.holds(owner) && step());
 await ownVault.cleanTemp();
 await store.load(log);
 // The usernames of a version 1 file stay in links.json until their pick data has moved.
 if (await picks.load(log, store.legacyOwners)) {
   await store.finishMigration().catch((error: unknown) => log({ level: "error", event: "store_write_failed", error: (error as Error).message }));
 }
+
+await ownVault.resumeJobs().then((found) => found && log({ event: "vault_jobs_resumed", jobs: found }));
 
 const authEnv = { secret: process.env.BETTER_AUTH_SECRET ?? "", id: process.env.GOOGLE_CLIENT_ID ?? "", key: process.env.GOOGLE_CLIENT_SECRET ?? "" };
 if (PUBLIC_URL && authEnv.secret && ((authEnv.id && authEnv.key) || TEST_LOGIN)) {
@@ -495,8 +513,11 @@ if (PUBLIC_URL && authEnv.secret && ((authEnv.id && authEnv.key) || TEST_LOGIN))
     log,
   );
   // A user that was deleted while the link file could not be written is still in the file.
+  // But an auth.db with no user at all is a lost or a new database, not a sign that all people left: keep their vaults.
   let stale = 0;
-  for (const userId of store.linkedUsers()) if (!(await auth.exists(userId)) && store.unbindUser(userId)) stale++;
+  const known = store.linkedUsers();
+  if (known.length && !(await auth.hasUsers())) log({ level: "error", event: "stale_users_kept", reason: "auth.db has no users", users: known.length });
+  else for (const userId of known) if (!(await auth.exists(userId)) && store.unbindUser(userId)) stale++;
   if (stale) {
     await store.save().catch((error: unknown) => log({ level: "error", event: "store_write_failed", error: (error as Error).message }));
     log({ event: "stale_users_removed", users: stale });
@@ -512,6 +533,7 @@ httpServer.listen(PORT, TEST_LOGIN ? "127.0.0.1" : "0.0.0.0", () => log({ event:
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
     log({ event: "shutdown", signal });
+    ownVault.stopJobs();
     httpServer.close(() => process.exit(0));
     httpServer.closeAllConnections();
     setTimeout(() => process.exit(0), 3_000).unref();

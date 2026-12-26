@@ -13,5 +13,6 @@
   persisted queries, with the browser's own session.
 - Media inside `data-tasteref="demo"` is not copied. The extension sends the page a
   `tasteref:shortcut` event instead, which the landing films use.
-- Test the extension over raw CDP in a desktop browser. Target the worker `<extension id>/background.js`
+- After a change in `extension/`, run `scripts/extension-test/run.mjs` (the command is in `README.md`).
+- Test the extension on the real Cosmos over raw CDP in a desktop browser. Target the worker `<extension id>/background.js`
   and keep one Cosmos tab open.

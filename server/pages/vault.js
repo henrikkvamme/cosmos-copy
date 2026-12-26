@@ -7,6 +7,7 @@
   const zoom = document.getElementById("zoom");
   const TRASH = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v3.8M9.2 7v3.8"/></svg>';
   let count = 0;
+  let space = "";
   let next = null;
   let loading = false;
 
@@ -26,7 +27,11 @@
   }
 
   function showTotal() {
-    total.textContent = count === 0 ? "" : `${count} ${count === 1 ? "reference" : "references"}`;
+    total.textContent = count === 0 ? "" : `${count} ${count === 1 ? "reference" : "references"}${space}`;
+  }
+
+  function size(bytes) {
+    return bytes >= 1024 ** 3 ? `${Math.round((bytes / 1024 ** 3) * 10) / 10} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
   }
 
   const day = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -114,8 +119,8 @@
       else more.replaceChildren(retry);
       return;
     }
-    if (!data.linked) return say("No browser connected", 'Open the TasteRef extension and click "Connect account".');
     count = data.total;
+    space = `, ${size(data.usedBytes)} of ${size(data.limitBytes)}`;
     next = data.next;
     showTotal();
     grid.append(...data.items.map(tile));
@@ -129,4 +134,9 @@
   }
 
   load();
+  // A browser with the extension that is not connected yet gets connected here too.
+  fetch("/account/api/me", { cache: "no-store" })
+    .then((res) => res.json())
+    .then((me) => me.user && TasteRefExtension.connect(me.user.email))
+    .catch(() => {});
 })();

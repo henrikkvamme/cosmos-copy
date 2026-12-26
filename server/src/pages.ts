@@ -32,12 +32,15 @@ const PAGES_DIR = fileURLToPath(new URL("../pages/", import.meta.url));
 const ASSETS: Record<string, string> = {
   "picker.js": "text/javascript; charset=utf-8",
   "canvas.js": "text/javascript; charset=utf-8",
+  "welcome.js": "text/javascript; charset=utf-8",
+  "setup-prompt.js": "text/javascript; charset=utf-8",
+  "welcome.css": "text/css; charset=utf-8",
   "pages.css": "text/css; charset=utf-8",
   "favicon.svg": "image/svg+xml",
   "favicon-32.png": "image/png",
   "apple-touch-icon.png": "image/png",
 };
-const PAGE_FILES = { picker: "picker.html", canvas: "canvas.html" } as const;
+const PAGE_FILES = { picker: "picker.html", canvas: "canvas.html", welcome: "welcome.html" } as const;
 
 const SECURITY_HEADERS: Record<string, string> = {
   "content-security-policy":
@@ -133,6 +136,11 @@ export class Pages {
 
   /** Handles a page route. Returns false when the path is not one. */
   async handle(req: IncomingMessage, res: ServerResponse, path: string, ip: string): Promise<boolean> {
+    if (path === "/welcome") {
+      if (req.method !== "GET" && req.method !== "HEAD") return this.methodNotAllowed(res, "GET, HEAD"), true;
+      this.page(res, "welcome");
+      return true;
+    }
     const asset = /^\/assets\/([a-z0-9-]+\.(?:js|css|svg|png))$/.exec(path);
     if (asset) {
       const name = asset[1]!;

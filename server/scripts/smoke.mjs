@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { makeToken, startFakeCosmos } from "./fake-cosmos.mjs";
+import { freePort } from "./lib.mjs";
 
 const SERVER_DIR = fileURLToPath(new URL("..", import.meta.url));
 const HENRIK_ID = "1711980257";
@@ -43,7 +44,7 @@ function secret(value) {
 
 const fake = await startFakeCosmos();
 const dataDir = await mkdtemp(join(tmpdir(), "cosmos-mcp-smoke-"));
-const port = 3900 + Math.floor(Math.random() * 500);
+const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 let child;
 let output = "";

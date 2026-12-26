@@ -1,9 +1,19 @@
+import { batchItems, pictureOf, saveBatch, updateItem } from "./batch.js";
+import { handleClipboardMessage, writeClipboard } from "./clipboard.js";
 import { cosmos } from "./cosmos.js";
 import { DEFAULT_SETTINGS, SERVER } from "./defaults.js";
-import { device, reconnect, relay, startLinking, unlink } from "./link.js";
+import { call, connect, cosmosGranted, disconnect, isConnected, post, readDevice, relay, startLinking } from "./link.js";
+import { compose, crop, dataUrl, idLabel, MAX_PARTS, thumbnail } from "./picture.js";
 
-const HOST = "com.henrikkvamme.cosmos_copy";
+// The clipboard does not wait longer than this for the original: then the pixels from the screen go
+// on it. Without such pixels there is nothing else to give, so the original gets more time.
+const ORIGINAL_MS = 4000;
+const ONLY_ORIGINAL_MS = 20_000;
+
 startLinking();
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "install") chrome.tabs.create({ url: `${SERVER}/welcome` });
+});
 
 async function settings() {
   const { settings: stored } = await chrome.storage.local.get("settings");
@@ -28,6 +38,10 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "add-reference") copyReference(tab, undefined, true);
 });
 
+async function shortcut() {
+  return (await chrome.commands.getAll()).find((command) => command.name === "copy-reference")?.shortcut ?? "";
+}
+
 async function activeTab(tab) {
   if (tab?.id) return tab;
   const [current] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -39,55 +53,44 @@ async function askTab(tabId, message) {
     return await chrome.tabs.sendMessage(tabId, message);
   } catch {
     // No content script yet (another site, or the tab was open before install).
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
-    return chrome.tabs.sendMessage(tabId, message);
+    await addContentScript(tabId);
+    return chrome.tabs.sendMessage(tabId, message).catch(() => {
+      throw new Error("TasteRef was updated. Reload the page to copy.");
+    });
   }
 }
 
-// `copy` is the number that the content script gave the copy: its toast shows the picture of that copy.
-function toast(tabId, text, isError = false, copy) {
-  chrome.tabs.sendMessage(tabId, { type: "cosmos-copy:toast", text, isError, copy }).catch(() => {});
+// The shortcut gives the right to the page, but on a busy computer Chrome can still refuse it for a
+// moment: "Cannot access contents of the page". Without a second try, the press does nothing.
+const RETRY_MS = [50, 100, 200, 400, 800];
+async function addContentScript(tabId) {
+  for (const wait of [...RETRY_MS, 0]) {
+    try {
+      return await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+    } catch (err) {
+      const refused = /^Cannot access contents of/.test(err?.message);
+      if (!refused || !wait) throw new Error("This page does not allow a copy.", { cause: err });
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
 }
 
-async function native(message) {
-  const result = await chrome.runtime.sendNativeMessage(HOST, message);
-  if (!result?.ok) throw new Error(result?.error ?? "The native helper gave no answer");
-  return result;
+// An error on a page that has no toast, such as chrome://settings or the Web Store: a mark on the icon.
+const BADGE_MS = 6000;
+async function badge(tabId, title) {
+  const set = (text, title) => Promise.all([chrome.action.setBadgeText({ tabId, text }), chrome.action.setTitle({ tabId, title })]).catch(() => {});
+  await set("!", title);
+  setTimeout(() => set("", "TasteRef"), BADGE_MS);
 }
 
-// A copy that is also saved to the vault: the helper answers when the clipboard is set, and
-// sends a second message when the upload has ended. `onSaved` gets that message.
-function nativeCopy(message, onSaved) {
-  return new Promise((resolve, reject) => {
-    const port = chrome.runtime.connectNative(HOST);
-    let answered = false;
-    port.onMessage.addListener((result) => {
-      if (!answered) {
-        answered = true;
-        if (result?.ok) return resolve(result);
-        port.disconnect();
-        return reject(new Error(result?.error ?? "The native helper gave no answer"));
-      }
-      port.disconnect();
-      onSaved(result);
-    });
-    port.onDisconnect.addListener(() => {
-      const error = chrome.runtime.lastError?.message;
-      if (!answered) reject(new Error(error ?? "The native helper gave no answer"));
-      else onSaved({ ok: false, error: error ?? "Server did not answer" });
-    });
-    port.postMessage(message);
-  });
+// `copy` is the number that the content script gave the copy: its toast shows the picture of that
+// copy. `link` is { text, path } of a page on our server.
+function toast(tabId, text, { isError = false, copy, link } = {}) {
+  const href = link && `${SERVER}${link.path}`;
+  chrome.tabs.sendMessage(tabId, { type: "cosmos-copy:toast", text, isError, copy, link: link && { text: link.text, href } }).catch(() => isError && badge(tabId, text));
 }
-
-// Where copies from other sites are saved: this browser's key and the linked account.
-// Null when saving is off or the browser is not linked.
-async function vaultTarget(prefs) {
-  if (!prefs.saveOtherSites) return null;
-  const { link } = await chrome.storage.local.get("link");
-  if (!link?.ok || !link.username) return null;
-  return { server: SERVER, username: link.username, key: (await device()).key };
-}
+const SIGN_IN = { text: "Sign in", path: "/welcome" };
+const OPEN_VAULT = { text: "Open vault", path: "/vault" };
 
 // The id of a reference from another site: "t" and 15 digits.
 function ownId() {
@@ -95,68 +98,165 @@ function ownId() {
   return `t${String((BigInt(high) * 2n ** 32n + BigInt(low)) % 10n ** 15n).padStart(15, "0")}`;
 }
 
-// A copy replaces the clipboard. An add (Shift+C) keeps the batch that is on it. The batch is
-// gone when something else changed the clipboard (the helper checks the change count).
+// ---- The pixels from the screen ----
 
-// The batch as it is on the clipboard now: empty when something else was copied since.
-async function currentBatch() {
-  const { batch } = await chrome.storage.session.get("batch");
-  if (!batch?.items?.length) return null;
-  const { changeCount } = await native({ type: "status" });
-  return changeCount === batch.changeCount ? batch : null;
+// The browser allows two captures a second, so a fast second press waits for its turn.
+let captures = Promise.resolve();
+function capture(tab) {
+  const shot = captures.then(async () => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const data = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+        // The person can change the tab at the same moment: the capture then shows another page.
+        return (await chrome.tabs.get(tab.id)).active ? data : null;
+      } catch (err) {
+        if (attempt >= 4 || !String(err).includes("MAX_CAPTURE")) {
+          console.warn("TasteRef: no pixels from the screen:", err);
+          return null;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+    }
+  });
+  captures = shot;
+  return shot;
 }
 
-// One clipboard change at a time, so two fast presses both land in the batch.
+async function screenPixels(tab, found) {
+  if (!found.area) return null;
+  const data = await capture(tab);
+  return data && crop(data, found.area, found.viewport).catch((err) => (console.warn("TasteRef: crop failed:", err), null));
+}
+
+// ---- The original ----
+
+/** The original through our server, which can also save it. A video gives a still frame. */
+async function original(tab, media, id, save, signal) {
+  const res = await post("/copy", { id, kind: media.kind, url: media.url, pageUrl: media.pageUrl, pageTitle: tab.title, alt: media.alt, save }, signal);
+  const blob = await res.blob();
+  (await createImageBitmap(blob)).close(); // Fails here when the browser cannot read it.
+  return { blob, saved: res.headers.get("x-saved") };
+}
+
+// The server also answers 507 when its own disk is full ("server_full"). That is not the person's vault.
+const isFull = (err) => err.code === "vault_full";
+
+async function upload(tab, media, id, blob) {
+  const meta = { id, kind: "image", pageUrl: media.pageUrl, pageTitle: tab.title, alt: media.alt, sourceUrl: media.url };
+  const raw = String.fromCharCode(...new TextEncoder().encode(JSON.stringify(meta)));
+  const encoded = btoa(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  await call("/vault/upload", {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream", "x-meta": encoded },
+    body: blob,
+    signal: AbortSignal.timeout(120_000),
+  });
+}
+
+/**
+ * Gets the picture of a copy: { blob, label, saved, status }. `saved` is true, false or a promise of
+ * it for an upload that still runs. `status` says why it is not in the vault.
+ */
+async function getPicture(tab, found, screen, prefs) {
+  const elementId = found.elementId;
+  const media = found.media;
+  // A private window: the pixels from the screen, and nothing goes to our server.
+  if (tab.incognito || !(await isConnected())) {
+    const blob = screen ?? (elementId && !tab.incognito ? await fromCosmos(elementId) : null);
+    if (!blob) throw new Error(tab.incognito ? `In a private window, copy with ${(await shortcut()) || "the shortcut"}.` : "Could not read the picture from the screen.");
+    return { blob, status: tab.incognito ? "private" : "signed-out" };
+  }
+
+  const save = !elementId && prefs.saveOtherSites;
+  const id = ownId();
+  const limit = AbortSignal.timeout(screen ? ORIGINAL_MS : ONLY_ORIGINAL_MS);
+  let lost;
+  try {
+    const source = elementId ? { ...media, ...(await limited(cosmos.media(elementId), limit)) } : media;
+    if (!source.url) throw new Error("The picture has no address of its own");
+    const { blob, saved } = await original(tab, source, id, save, limit);
+    if (elementId) return { blob, label: idLabel(elementId) };
+    if (!save) return { blob };
+    if (saved === "full") return { blob, saved: false, status: "full" };
+    if (saved === "0") return { blob, saved: false, status: "The server did not save it" };
+    return { blob, saved: true, label: idLabel(id) };
+  } catch (err) {
+    lost = err;
+    console.warn("TasteRef: no original:", err);
+  }
+  const blob = screen ?? (elementId ? await fromCosmos(elementId) : null);
+  if (!blob) throw lost;
+  if (elementId) return { blob, label: idLabel(elementId) };
+  // The key is not connected any more: the same as before the sign-in.
+  if (!(await isConnected())) return { blob, status: "signed-out" };
+  if (!save) return { blob };
+  if (isFull(lost)) return { blob, saved: false, status: "full" };
+  return { blob, label: idLabel(id), upload: () => upload(tab, media, id, blob) };
+}
+
+const limited = (promise, signal) =>
+  Promise.race([promise, new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))]);
+
+// C on cosmos.so is a key of the page, not a shortcut of the browser, so it gives no right to the
+// pixels of the screen. The picture of the element then comes from the CDN of Cosmos.
+async function fromCosmos(elementId) {
+  const { kind, url, thumb } = await cosmos.media(elementId);
+  const address = kind === "video" ? thumb : url;
+  const res = address && (await fetch(address, { signal: AbortSignal.timeout(ONLY_ORIGINAL_MS) }));
+  if (!res?.ok) throw new Error("Could not read the picture from Cosmos.");
+  return res.blob();
+}
+
+// ---- The clipboard ----
+
+// One clipboard change at a time. A copy takes its place when the key press arrives, before the
+// downloads: C on one element and Shift+C on the next always land in the order of the presses.
 let clipboardQueue = Promise.resolve();
-function serial(task) {
-  const run = clipboardQueue.then(task);
-  clipboardQueue = run.catch(() => {});
-  return run;
-}
-
-// A copy takes its place in the queue when the key press arrives, before the lookups. Without
-// this, C on one element and Shift+C on the next can land in the wrong order when the second
-// lookup ends first, and the replace then erases the add.
 function reserveClipboard() {
   let release;
   const turn = clipboardQueue;
   const done = new Promise((resolve) => (release = resolve));
-  // The next in line waits for the ones before this copy and for this copy: a copy that fails
-  // early must not let a later one pass an earlier one that is still at work.
   clipboardQueue = turn.then(() => done);
   return { turn, release };
 }
 
-// A lookup that never ends must not hold the queue. After the limit the copy fails, and the
-// late answer is dropped, because the copy step is never reached.
-const LOOKUP_MS = 20_000;
-function withLimit(promise, what) {
-  let timer;
-  const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} took too long`)), LOOKUP_MS)));
-  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+/** The clipboard picture and its text for these items. Items whose picture is gone are left out. */
+async function render(items, added) {
+  const parts = [];
+  for (const item of items) {
+    const blob = item.part === added?.item.part ? added.blob : await pictureOf(item);
+    if (blob) parts.push({ item, blob, label: item.label });
+  }
+  return {
+    items: parts.map(({ item }) => item),
+    blob: parts.length ? await compose(parts) : null,
+    // An app that takes no picture, such as a plain terminal, pastes the IDs.
+    text: parts.map(({ label }) => label).filter(Boolean).join("\n"),
+  };
 }
 
-// `save` is set for a copy that also goes to the vault: { upload, onSaved }.
-async function copyToClipboard(slot, media, name, meta, add, save) {
-  await slot.turn;
-  const batch = add ? (await chrome.storage.session.get("batch")).batch : undefined;
-  const message = { url: media.url, kind: media.kind, name, appendTo: batch?.changeCount };
-  const result = save ? await nativeCopy({ ...message, upload: save.upload }, save.onSaved) : await native(message);
-  const item = { path: result.path, kind: media.kind, url: media.url, thumb: media.thumb ?? media.url, ...meta };
-  const kept = result.count > 1 ? (batch?.items ?? []).filter((i) => i.path !== item.path) : [];
-  await chrome.storage.session.set({ batch: { changeCount: result.changeCount, items: [...kept, item] } });
-  return result;
+/** Puts the picture on the clipboard, alone or with the ones of the last copy. Returns the number of pictures. */
+async function putOnClipboard(tab, added, add) {
+  // The same reference again takes the place of the first one.
+  const before = add ? (await batchItems()).filter((item) => item.part !== added.item.part && !(added.item.key && item.key === added.item.key)) : [];
+  if (before.length >= MAX_PARTS) throw new Error(`One picture holds at most ${MAX_PARTS} references.`);
+  const { items, blob, text } = await render([...before, added.item], added);
+  const via = await writeClipboard(tab, blob, text);
+  await saveBatch(items, added);
+  if (!tab.incognito) await chrome.storage.local.set({ lastCopyAt: Date.now() });
+  await chrome.storage.session.set({ lastWrite: via });
+  return items.length;
 }
 
-function removeFromClipboard(path) {
-  return serial(async () => {
-    const batch = await currentBatch();
-    if (!batch) return [];
-    const items = batch.items.filter((i) => i.path !== path);
-    const { changeCount } = await native({ type: "set", paths: items.map((i) => i.path), expect: batch.changeCount });
-    await chrome.storage.session.set({ batch: { changeCount, items } });
-    return items;
-  });
+function removeFromClipboard(part) {
+  const slot = reserveClipboard();
+  return slot.turn
+    .then(async () => {
+      const { items, blob, text } = await render((await batchItems()).filter((item) => item.part !== part));
+      await saveBatch(items);
+      return { items, data: blob && (await dataUrl(blob)), text };
+    })
+    .finally(slot.release);
 }
 
 // Likes the element and saves it to the collection. Returns what worked.
@@ -178,114 +278,148 @@ async function keep(elementId, prefs) {
   return { done, failed };
 }
 
+// ---- One copy ----
+
+// A lookup that never ends must not hold the queue. After the limit the copy fails, and the
+// late answer is dropped, because the copy step is never reached.
+const LOOKUP_MS = 20_000;
+function withLimit(promise, what) {
+  let timer;
+  const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} took too long`)), LOOKUP_MS)));
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+// Copies that run now, by their key: a second press on the same picture waits for the first one, and
+// does not save it twice.
+const running = new Map();
+
+/** The reference of this copy as { item, blob }: from the last copy when it is still there, else new. */
+async function reference(tab, found, screen, prefs, key) {
+  if (key && !tab.incognito && (await isConnected())) {
+    const item = (await batchItems()).find((other) => other.key === key && other.label && other.saved !== false);
+    const blob = item && (await pictureOf(item));
+    if (blob) return { item, blob };
+  }
+  const { blob, label, saved, status, upload } = await getPicture(tab, found, screen, prefs);
+  const item = {
+    part: crypto.randomUUID(),
+    key,
+    kind: found.media.kind,
+    label: label ?? undefined,
+    saved,
+    pageUrl: tab.incognito ? undefined : found.media.pageUrl,
+    thumb: await thumbnail(blob),
+    incognito: tab.incognito,
+  };
+  return { item, blob, status, upload };
+}
+
 // `found` is the target the content script already found (plain "c" on cosmos.so).
 async function copyReference(tab, found, add = false) {
   const slot = reserveClipboard();
+  let settled;
+  let key;
   try {
     tab = await withLimit(activeTab(tab), "The tab lookup");
     if (!tab?.id) return;
     found ??= await withLimit(askTab(tab.id, { type: "cosmos-copy:target" }), "The page");
     if (found.demo) return; // the page shows its own demo
     if (found.error) throw new Error(found.error);
-    toast(tab.id, "Copying…", false, found.copy);
 
+    // First the pixels from the screen, then the frame and the toast: they must not be in the picture.
+    const screen = await screenPixels(tab, found);
+    chrome.tabs.sendMessage(tab.id, { type: "cosmos-copy:mark", copy: found.copy }).catch(() => {});
+    toast(tab.id, "Copying…", { copy: found.copy });
+
+    // Without "Connect Cosmos", and in a private window, an element there is a picture like any other.
+    if (found.elementId && (tab.incognito || !(await cosmosGranted()))) found = { ...found, elementId: undefined };
     const elementId = found.elementId;
-    const media = elementId ? await withLimit(cosmos.media(elementId), "Cosmos") : found.media;
-    const meta = elementId ? { pageUrl: `https://www.cosmos.so/e/${elementId}` } : { pageUrl: tab.url };
+    const pageUrl = found.pageUrl ?? tab.url;
+    found = { ...found, media: { ...found.media, kind: found.media?.kind ?? "image", pageUrl } };
     const prefs = await settings();
-    // A copy from another site also goes to the vault, but never from a private window.
-    const vault = elementId || tab.incognito ? null : await vaultTarget(prefs);
-    const id = vault ? ownId() : undefined;
-    let copyDone = false;
-    let saveFailed;
-    const showSaveFailed = () => toast(tab.id, `Copied, not saved to vault (${saveFailed})`, true);
-    const save = vault && {
-      upload: { ...vault, meta: { id, kind: media.kind, pageUrl: tab.url, pageTitle: tab.title, alt: media.alt, sourceUrl: media.url } },
-      onSaved(result) {
-        if (result?.ok) return;
-        saveFailed = String(result?.error ?? "Server did not answer");
-        console.warn("TasteRef: vault save failed:", saveFailed);
-        // After the "Copied" toast, so the two do not replace each other.
-        if (copyDone) showSaveFailed();
-      },
-    };
-    const name = elementId ? `cosmos-${elementId}` : id ? `tasteref-${id}` : undefined;
-    // The same file is on the clipboard already (a second press, or many fast presses): nothing is
-    // downloaded, copied or saved again. Each press waits for its turn, so it sees the copy before it.
-    await slot.turn;
-    const onClipboard = await currentBatch();
-    if (onClipboard?.items.some((item) => item.url === media.url && (add || onClipboard.items.length === 1))) {
-      toast(tab.id, "Already on the clipboard.", false, found.copy);
-      return;
-    }
-    // Copy and keep at the same time: the clipboard does not wait for Cosmos.
-    const [copied, kept] = await Promise.all([
-      copyToClipboard(slot, media, name, meta, add, save).finally(slot.release),
-      elementId ? keep(elementId, prefs) : { done: [], failed: [] },
-    ]);
 
-    const size = (copied.bytes / 1024 / 1024).toFixed(1);
-    const batch = copied.count > 1 ? ` - ${copied.count} on the clipboard` : "";
-    const extra = kept.done.length ? `, ${kept.done.join(" and ")}` : "";
-    toast(tab.id, `Copied ${media.kind} (${size} MB)${batch}${extra}.`, false, found.copy);
-    copyDone = true;
-    if (saveFailed) setTimeout(showSaveFailed, 2600);
-    if (kept.failed.length) {
-      console.warn("TasteRef:", kept.failed);
-      setTimeout(() => toast(tab.id, `Copied, but Cosmos failed (${kept.failed.join("; ")})`, true), 2600);
+    const source = elementId ? `cosmos:${elementId}` : found.media.url;
+    key = source && `${tab.incognito ? "private" : "normal"} ${source}`;
+    const again = key && running.get(key);
+    settled = again || Promise.withResolvers();
+    if (key && !again) running.set(key, settled);
+
+    // Copy and keep at the same time: the clipboard does not wait for Cosmos.
+    const keeping = elementId ? keep(elementId, prefs) : { done: [], failed: [] };
+    const result = again ? await again.promise : await reference(tab, found, screen, prefs, key);
+    if (!again) settled.resolve(result);
+    await slot.turn;
+    const count = await putOnClipboard(tab, result, add);
+    if (key && !again) running.delete(key);
+    slot.release();
+
+    const { status } = result;
+    const batch = count > 1 ? ` ${count} pictures in one.` : "";
+    const say = (text, options) => toast(tab.id, text, { copy: found.copy, ...options });
+    if (status === "signed-out") say(`Copied.${batch} Not saved to your vault.`, { link: SIGN_IN });
+    else if (status === "full") say(`Copied.${batch} Not saved: your vault is full.`, { link: OPEN_VAULT });
+    else if (status === "private") say(`Copied.${batch} Private window: not saved.`);
+    else if (status) say(`Copied.${batch} Not saved to your vault (${status}).`, { isError: true });
+    else {
+      const kept = await keeping;
+      say(`Copied ${found.media.kind}.${batch}${kept.done.length ? ` ${kept.done.join(" and ").replace(/^./, (c) => c.toUpperCase())}.` : ""}`);
+    }
+
+    const { failed } = await keeping;
+    if (failed.length) {
+      console.warn("TasteRef:", failed);
+      setTimeout(() => toast(tab.id, `Copied, but Cosmos failed (${failed.join("; ")})`, { isError: true }), 2600);
+    }
+    if (result.upload && !again) {
+      await result.upload().then(
+        () => updateItem(result.item.part, { saved: true }),
+        async (err) => {
+          console.warn("TasteRef: vault save failed:", err);
+          await updateItem(result.item.part, { saved: false });
+          const full = isFull(err);
+          toast(tab.id, full ? "Copied. Not saved: your vault is full." : `Copied, not saved to your vault (${err.message})`, full ? { link: OPEN_VAULT } : { isError: true });
+        },
+      );
     }
   } catch (err) {
-    const msg = String(err?.message ?? err);
-    const hint = msg.includes("native messaging host") ? " Run install.sh in cosmos-copy." : "";
-    if (tab?.id) toast(tab.id, `TasteRef: ${msg}${hint}`, true);
+    if (key && running.get(key) === settled) {
+      running.delete(key);
+      settled.promise.catch(() => {});
+      settled.reject(err);
+    }
+    if (tab?.id) toast(tab.id, `TasteRef: ${String(err?.message ?? err)}`, { isError: true });
     console.error("TasteRef", err);
   } finally {
     slot.release(); // Also when a lookup failed before the copy.
   }
 }
 
-// Requests from the popup.
-// A JSON POST to the agent server. Null when the server gives no usable answer.
-async function post(path, body) {
-  const res = await fetch(`${SERVER}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-  return res?.ok ? res.json().catch(() => null) : null;
-}
+// ---- Messages ----
 
 const popupHandlers = {
   async "popup:batch"() {
-    return { items: (await currentBatch())?.items ?? [] };
+    return { items: await batchItems() };
   },
-  async "popup:remove"({ path }) {
-    return { items: await removeFromClipboard(path) };
+  // The popup writes the new picture itself: it has the focus.
+  async "popup:remove"({ part }) {
+    return removeFromClipboard(part);
+  },
+  async "popup:account"() {
+    const connected = await isConnected();
+    const device = connected ? await readDevice() : null;
+    const { link, unlinkPending } = await chrome.storage.local.get(["link", "unlinkPending"]);
+    return { connected: connected && (device !== null || (await isConnected())), device, link, pending: Boolean(unlinkPending), cosmos: await cosmosGranted() };
   },
   async "popup:collections"() {
     const [collections, current] = await Promise.all([cosmos.collections(), target()]);
     return { collections, current };
   },
-  // The agent setup: the vault URL with this device's key, and whether the link works.
-  async "popup:agents"() {
-    const { key } = await device();
-    let { link } = await chrome.storage.local.get("link");
-    if (!link?.ok) link = (await relay("popup"), (await chrome.storage.local.get("link")).link);
-    const { username } = await cosmos.me();
-    // Is a Google account connected? Null when the server cannot tell (no link, or an old server).
-    const state = link?.ok ? await post("/connect/state", { deviceKey: key }) : null;
-    return { url: `${SERVER}/mcp`, vaultUrl: `${SERVER}/vault`, keyUrl: `${SERVER}/mcp/${username}?key=${key}`, link, connected: state?.connected ?? null };
-  },
-  // Starts the link of this browser's Cosmos account to a Google sign-in, in a new tab.
-  async "popup:connect"() {
-    const { key } = await device();
-    const started = await post("/connect/start", { deviceKey: key });
-    if (!started?.url?.startsWith(`${SERVER}/connect#`)) throw new Error("The agent server did not answer. Try again.");
-    await chrome.tabs.create({ url: started.url });
+  async "popup:disconnect"() {
+    await disconnect();
     return {};
   },
-  async "popup:unlink"() {
-    await unlink();
-    return {};
-  },
-  async "popup:reconnect"() {
-    await reconnect();
+  async "popup:relay"() {
+    await relay("popup");
     return {};
   },
   async "popup:set-collection"({ collection, name }) {
@@ -295,20 +429,49 @@ const popupHandlers = {
   },
 };
 
+function answer(promise, reply) {
+  promise.then(
+    (result) => reply({ ok: true, ...result }),
+    (err) => reply({ ok: false, error: String(err?.message ?? err), code: err?.code }),
+  );
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   // "c" or Shift+"c" on cosmos.so: the content script found a Cosmos element under the cursor.
   if (msg?.type === "cosmos-copy:copy" && sender.tab?.id && /^\d+$/.test(String(msg.target?.elementId ?? ""))) {
-    copyReference(sender.tab, { elementId: String(msg.target.elementId), copy: Number(msg.copy) || undefined }, msg.add === true);
+    copyReference(sender.tab, { ...msg.target, elementId: String(msg.target.elementId) }, msg.add === true);
     return false;
   }
+  // The rest comes from the pages of the extension only, not from a content script.
+  if (!sender.url?.startsWith(`${location.protocol}//`)) return false;
+  if (handleClipboardMessage(msg, reply)) return false;
   const handler = popupHandlers[msg?.type];
-  if (!handler) return false;
-  handler(msg).then(
-    (result) => reply({ ok: true, ...result }),
-    (err) => reply({ ok: false, error: String(err?.message ?? err) }),
-  );
-  return true;
+  return handler ? answer(handler(msg), reply) : false;
 });
 
-// Lets a DevTools session run the shortcut's action on a given tab, for end-to-end tests.
-globalThis.copyReference = copyReference;
+// Messages from a page of our server. They never carry the device key.
+//   {type: "status"}        -> {version, connected, device, lastCopyAt, shortcut}
+//   {type: "connect", code} -> {ok, device} or {ok: false, error, code}
+const pageHandlers = {
+  async status() {
+    const [device, { lastCopyAt }] = await Promise.all([readDevice(), chrome.storage.local.get("lastCopyAt")]);
+    return {
+      version: chrome.runtime.getManifest().version,
+      connected: await isConnected(),
+      device,
+      lastCopyAt: lastCopyAt ?? null, // milliseconds
+      shortcut: await shortcut(),
+    };
+  },
+  async connect({ code }) {
+    if (typeof code !== "string" || !code || code.length > 256) throw new Error("The code is not valid.");
+    return { device: await connect(code) };
+  },
+};
+
+chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
+  // The manifest allows our server only. A frame of it in another page, or another extension, is refused.
+  if (sender.origin !== SERVER || sender.frameId !== 0 || !Object.hasOwn(pageHandlers, msg?.type)) return false;
+  return answer(pageHandlers[msg.type](msg), reply);
+});

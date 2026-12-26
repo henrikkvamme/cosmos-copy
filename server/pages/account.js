@@ -61,20 +61,55 @@
   /** The signed query that Better Auth put on this page. It continues the OAuth flow after the step. */
   const oauthQuery = new URLSearchParams(location.search).has("sig") ? location.search.slice(1) : undefined;
 
+  /** The browser goes on to the page of the agent after the grant, so the extension gets this long to connect. */
+  const EXTENSION_WAIT_MS = 2000;
+  const within = (promise, ms) => Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
+
   async function googleSignIn(callbackURL) {
     const { ok, data } = await api("/api/auth/sign-in/social", { provider: "google", callbackURL, ...(oauthQuery ? { oauth_query: oauthQuery } : {}) });
     if (!ok || !data.url) throw new Error("Could not start the Google sign-in. Try again.");
     location.assign(data.url);
   }
 
+  /** Who asks for access. The name is what the app says, so its host stands next to it. */
+  function agentFacts(agent) {
+    return [
+      el("section", {}, el("h2", {}, "The app says it is"), el("code", {}, agent.host ?? agent.clientId), el("h2", {}, "It gets the answer at"), el("code", {}, agent.redirectUri)),
+      el("p", { class: "foot" }, "The name is what the app says about itself. Allow it only when you started this sign-in yourself."),
+    ];
+  }
+  const ACCESS = "It will be able to read and change your vault: see your saved references and your pick history, save references, and delete pick history.";
+  const expiredRequest = () => show(el("h1", {}, "Start again from the app"), el("p", {}, "This request has expired. Go back to the app and connect it again."), foot());
+
   // ---- /login ----
   async function login() {
     document.title = "Sign in";
     // A signed-in person has nothing to do here, unless an app waits for the sign-in.
     if (!oauthQuery && (await api("/account/api/me")).data.user) return location.replace(sessionStorage.getItem(TICKET_KEY) ? "/connect" : "/account");
+    if (oauthQuery) {
+      const { ok, status, data: agent } = await api("/account/api/request", { oauth_query: oauthQuery });
+      if (status === 410) return expiredRequest();
+      if (!ok) throw new Error("no answer");
+      document.title = `Allow ${agent.name}`;
+      return show(
+        el("h1", {}, `Allow ${agent.name}?`),
+        el("p", {}, ACCESS),
+        el(
+          "div",
+          { class: "actions" },
+          button(`Continue with Google and allow ${agent.name}`, "primary wide", async () => {
+            // The server keeps this choice for this one request. Without it, the next page asks.
+            await api("/account/api/preallow", { oauth_query: oauthQuery });
+            await googleSignIn("/account");
+          }),
+        ),
+        ...agentFacts(agent),
+        foot(),
+      );
+    }
     show(
       el("h1", {}, "Sign in"),
-      el("p", {}, oauthQuery ? "An app asks for access to your references. Sign in to continue." : "Sign in to manage your account."),
+      el("p", {}, "Sign in to open your vault."),
       el("div", { class: "actions" }, button("Continue with Google", "primary wide", () => googleSignIn(sessionStorage.getItem(TICKET_KEY) ? "/connect" : "/account"))),
       foot(),
     );
@@ -83,23 +118,36 @@
   // ---- /consent ----
   async function consent() {
     document.title = "Allow access";
-    const query = new URLSearchParams(location.search);
-    const clientId = query.get("client_id") ?? "";
-    const [me, client] = await Promise.all([api("/account/api/me"), api(`/api/auth/oauth2/public-client?client_id=${encodeURIComponent(clientId)}`)]);
+    const me = await api("/account/api/me");
     if (!me.data.user) return location.replace(`/login${location.search}`);
-    const name = client.data.client_name || client.data.name || "An app";
+    if (!oauthQuery) return expiredRequest();
+    const connecting = TasteRefExtension.connect(me.data.user.email);
+    // This page is gone after this: the app shows its own page.
+    const leave = async (url) => {
+      await within(connecting, EXTENSION_WAIT_MS);
+      location.assign(url);
+    };
+    // The click on "Continue with Google and allow" on /login, when it was for this request.
+    const allowed = await api("/account/api/allow", { oauth_query: oauthQuery });
+    if (allowed.ok) {
+      show(el("h1", {}, "Allowed"), el("p", {}, "Going back to the app."));
+      return leave(allowed.data.url);
+    }
+    const { ok, status, data: agent } = await api("/account/api/request", { oauth_query: oauthQuery });
+    if (status === 410) return expiredRequest();
+    if (!ok) throw new Error("no answer");
     const decide = async (accept) => {
       const { ok, data } = await api("/api/auth/oauth2/consent", { accept, oauth_query: oauthQuery });
       const next = data.url || data.redirect_uri || data.redirectURI;
       if (!ok || !next) throw new Error("The request has expired. Start the sign-in again from the app.");
-      location.assign(next);
+      await leave(next);
     };
+    document.title = `Allow ${agent.name}`;
     show(
-      el("h1", {}, `Allow ${name}?`),
-      el("p", {}, "It will be able to read your saved references and your pick history, save references to your collections, and delete pick history. It acts as ", el("strong", {}, me.data.user.email), "."),
-      el("section", {}, el("h2", {}, "The app says it is"), el("code", {}, clientId), el("h2", {}, "It gets the answer at"), el("code", {}, query.get("redirect_uri") ?? "")),
-      el("p", { class: "foot" }, "The name is what the app says about itself. Allow it only when you started this sign-in yourself."),
+      el("h1", {}, `Allow ${agent.name}?`),
+      el("p", {}, ACCESS, " It acts as ", el("strong", {}, me.data.user.email), "."),
       el("div", { class: "actions" }, button("Allow", "primary", () => decide(true)), button("Deny", "", () => decide(false))),
+      ...agentFacts(agent),
     );
   }
 
@@ -109,24 +157,27 @@
     const { data } = await api("/account/api/me");
     if (!data.user) return location.replace("/login");
     const reload = () => account();
+    const extension = el("p", {}, "Looking for the extension in this browser.");
+    const size = (bytes) => (bytes >= 1024 ** 3 ? `${Math.round((bytes / 1024 ** 3) * 10) / 10} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
+    const day = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
     const cosmos = data.cosmos
       ? el(
           "div",
           { class: "line" },
-          el("span", { class: "what" }, `@${data.cosmos.username}`, el("small", {}, data.cosmos.token ? `${data.cosmos.devices} linked ${data.cosmos.devices === 1 ? "browser" : "browsers"}` : "The Cosmos login has expired. Open cosmos.so in a linked browser.")),
+          el("span", { class: "what" }, `@${data.cosmos.username}`, el("small", {}, data.cosmos.token ? "The extension connects it again while it has access to cosmos.so" : "The Cosmos login has expired. Open cosmos.so in this browser.")),
           button("Unlink", "", async () => {
             const res = await api("/account/api/unlink", {});
             if (!res.ok) throw new Error(res.data.error || "Could not unlink.");
             await reload();
           }),
         )
-      : el("p", {}, "No Cosmos account is linked. Open the TasteRef extension in your browser and click ", el("strong", {}, "Connect account"), ".");
+      : el("p", {}, "Not connected, and not needed for your vault. To use your Cosmos collections too, open the TasteRef extension and click ", el("strong", {}, "Connect Cosmos"), ".");
     const clients = data.clients.length
       ? data.clients.map((client) =>
           el(
             "div",
             { class: "line" },
-            el("span", { class: "what" }, client.name, el("small", {}, client.clientId)),
+            el("span", { class: "what" }, client.name, el("small", {}, client.lastSeen ? `Last used ${day.format(new Date(client.lastSeen))}` : "Not used yet")),
             button("Remove", "", async () => {
               const res = await api("/account/api/revoke", { clientId: client.clientId });
               if (!res.ok) throw new Error(res.data.error || "Could not remove it.");
@@ -138,6 +189,18 @@
     show(
       el("h1", {}, "Account"),
       el("p", {}, "Signed in as ", el("strong", {}, data.user.email), "."),
+      el(
+        "section",
+        {},
+        el("h2", {}, "Vault"),
+        el(
+          "div",
+          { class: "line" },
+          el("span", { class: "what" }, `${data.references} ${data.references === 1 ? "reference" : "references"}`, el("small", {}, `${size(data.usedBytes)} of ${size(data.limitBytes)} used`)),
+          el("a", { class: "btn", href: "/vault" }, "Open"),
+        ),
+        extension,
+      ),
       el("section", {}, el("h2", {}, "Cosmos"), cosmos),
       el("section", {}, el("h2", {}, "Add to an agent"), el("p", {}, "Give this URL to Claude Code, Codex or another MCP client. It holds no secret: the app asks you to sign in."), el("code", {}, data.mcpUrl)),
       el("section", {}, el("h2", {}, "Apps with access"), clients, data.clients.length ? el("p", { class: "foot" }, `A removed app can still read for up to ${data.tokenMinutes} minutes.`) : null),
@@ -149,7 +212,7 @@
           location.replace("/login");
         }),
         button("Delete account", "danger", async () => {
-          if (!confirm("Delete your account? Your sign-in, the access of all apps and the link to Cosmos are removed. When no browser is linked, your pick history is deleted too.")) return;
+          if (!confirm("Delete your account? Your sign-in, your connected browsers and the access of all apps are removed. Your vault and your pick history are deleted, unless a browser that you linked with Cosmos alone still uses them.")) return;
           const res = await api("/api/auth/delete-user", {});
           if (!res.ok) throw new Error(res.status === 400 || res.status === 403 ? "Sign out, sign in again, and then delete the account. This check protects the account." : "Could not delete the account.");
           location.replace("/login");
@@ -157,6 +220,14 @@
       ),
       foot(),
     );
+    const showExtension = (found) => {
+      if (found.state === "connected") return extension.replaceChildren("This browser is connected.");
+      if (found.state === "failed") return extension.replaceChildren(found.error);
+      if (found.state === "none") return extension.replaceChildren("No TasteRef extension in this browser. It fills your vault with what you copy.");
+      const move = button("Use this account", "", async () => showExtension(await TasteRefExtension.connect(data.user.email, { move: true })));
+      extension.replaceChildren(el("span", { class: "line" }, el("span", { class: "what" }, "This browser saves to another account", el("small", {}, found.email)), move));
+    };
+    showExtension(await TasteRefExtension.connect(data.user.email));
   }
 
   // ---- /connect ----
@@ -170,7 +241,7 @@
     const ticket = sessionStorage.getItem(TICKET_KEY);
     const expired = () => {
       sessionStorage.removeItem(TICKET_KEY);
-      show(el("h1", {}, "Start again from the extension"), el("p", {}, "This link has expired or was used. Open the TasteRef extension and click Connect account."), foot());
+      show(el("h1", {}, "Start again from the extension"), el("p", {}, "This link has expired or was used. Open the TasteRef extension and start again."), foot());
     };
     if (!ticket) return expired();
     const me = await api("/account/api/me");
@@ -208,13 +279,13 @@
         "ul",
         {},
         el("li", {}, "Your Google name, email address and picture link, to sign you in."),
-        el("li", {}, "Your Cosmos login token, when you link Cosmos from the extension. With it the server reads your saved references and saves to your collections for the apps you allow. It expires after at most 7 days and the extension renews it."),
+        el("li", {}, "Your Cosmos login token, when you connect Cosmos in the extension. With it the server reads your saved references and saves to your collections for the apps you allow. It expires after at most 7 days and the extension renews it."),
         el("li", {}, "Your pick history: which references you picked, passed and pasted per task, and the style records of your projects with one screenshot each."),
-        el("li", {}, "Your vault: the files you copy on other sites, with the page address and title, the image alt text and the time of the copy. Only you and the agents you connect can read your vault. Each file link uses a secret address. You can delete any reference in ", el("a", { href: "/vault" }, "your vault"), "."),
-        el("li", {}, "The apps you allowed, and their access tokens."),
+        el("li", {}, "Your vault: a smaller copy of the pictures and videos you copy, with the page address and title, the image alt text and the time of the copy. To get the original, the server loads it from its address. Only you and the agents you connect can read your vault. Each file link uses a secret address. You can delete any reference in ", el("a", { href: "/vault" }, "your vault"), "."),
+        el("li", {}, "The browsers you connected and the apps you allowed, with their access tokens and the time they were last used."),
       ),
       el("p", {}, "The server does not sell or share this data. The request log holds paths, status codes and times, and no tokens."),
-      el("p", {}, "To remove everything: unlink the browser in the extension (Disconnect), then delete your account on the ", el("a", { href: "/account" }, "account page"), "."),
+      el("p", {}, "To remove everything: disconnect the browser in the extension, then delete your account on the ", el("a", { href: "/account" }, "account page"), "."),
     );
   }
 

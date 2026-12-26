@@ -1,6 +1,7 @@
-// The vault: an MCP server for all collections of one linked Cosmos account.
+// The vault: an MCP server for the references of one account. They are the images and videos that the
+// person copied with TasteRef (the own vault) and, when a Cosmos account is connected, its collections.
 //
-// Its reads and its save use the account's bearer token, so they also see private collections.
+// The Cosmos reads and the save use the account's bearer token, so they also see private collections.
 // Nothing here is cached between requests, because results must never pass from one account or
 // device key to another. Only search_cosmos and get_reference read anonymously (shared caches
 // hold public data only).
@@ -35,6 +36,10 @@ import {
 import { matchScore, toReference as ownReference, type OwnItem, type OwnVault } from "./ownvault.js";
 
 export const RENEW_HINT = "Visit cosmos.so in Brave to renew the link.";
+/** For a vault with no Cosmos account: how to connect one. */
+export const CONNECT_HINT =
+  'No Cosmos account is connected to this vault. Tell the user: open the TasteRef browser extension and click "Connect Cosmos". ' +
+  "Then call the tool again. No restart is needed. The references that they copied with TasteRef work without Cosmos.";
 
 const CLUSTER_PAGE_SIZE = 50;
 const MAX_CLUSTER_PAGES = 20;
@@ -47,14 +52,26 @@ export const MAX_ELEMENTS = 5_000;
 const MAX_UPSTREAM_REQUESTS = 300;
 
 export interface VaultContext {
-  username: string;
-  userId: string;
+  /** The owner id of the account: the key of the own vault and of the picks. */
+  owner: string;
+  /** The connected Cosmos account. */
+  cosmos?: { id: string; username: string };
   /** The current token, or undefined when it is missing or expired. Read it again for each call. */
   token(): string | undefined;
   /** Forget a token that Cosmos refused. */
   dropToken(token: string): void;
-  /** The references from other sites that this server stores. Not set for a user with no account. */
-  own?: OwnVault;
+  /** The references that this server stores. */
+  own: OwnVault;
+}
+
+/** What a text calls the person. */
+export function personName(ctx: Pick<VaultContext, "cosmos">): string {
+  return ctx.cosmos ? `@${ctx.cosmos.username}` : "the user";
+}
+
+/** The end of a result that has no Cosmos references. Nothing when no Cosmos account is connected: none are missing then. */
+export function noCosmosNote(ctx: Pick<VaultContext, "cosmos">): string {
+  return ctx.cosmos ? `Cosmos references are not in this result: the Cosmos link has no valid login token. ${RENEW_HINT}` : "";
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -150,6 +167,8 @@ function toCollection(raw: RawCluster, fallbackOwner: string, parent?: VaultColl
 }
 
 export async function fetchCollections(ctx: VaultContext, token: string, budget = new Budget()): Promise<VaultCollection[]> {
+  if (!ctx.cosmos) return [];
+  const { id: cosmosId, username } = ctx.cosmos;
   const collections: VaultCollection[] = [];
   const seen = new Set<string>();
   const add = (collection: VaultCollection) => {
@@ -162,14 +181,14 @@ export async function fetchCollections(ctx: VaultContext, token: string, budget 
     budget.spend();
     const data: { userClusters: { items: RawCluster[]; meta: { nextPageCursor?: string | null } } | null } = await graphql(
       USER_CLUSTERS_QUERY,
-      { userId: Number(ctx.userId), pageCursor: cursor, pageSize: CLUSTER_PAGE_SIZE },
+      { userId: Number(cosmosId), pageCursor: cursor, pageSize: CLUSTER_PAGE_SIZE },
       token,
     );
     const items = data.userClusters?.items ?? [];
     for (const raw of items) {
-      const top = toCollection(raw, ctx.username);
+      const top = toCollection(raw, username);
       add(top);
-      for (const sub of raw.subClusters?.items ?? []) add(toCollection(sub, ctx.username, top));
+      for (const sub of raw.subClusters?.items ?? []) add(toCollection(sub, username, top));
     }
     const next: string | null = data.userClusters?.meta.nextPageCursor ?? null;
     if (!next || next === cursor || items.length === 0) break;
@@ -341,11 +360,11 @@ export async function collectionElementIds(collection: VaultCollection, token: s
   return ids;
 }
 
-async function saveToCollection(userId: string, elementId: string, collection: VaultCollection, token: string): Promise<void> {
+async function saveToCollection(cosmosId: string, elementId: string, collection: VaultCollection, token: string): Promise<void> {
   const data = await graphql<{ element: { editElementsConnectionsToClusters: { success?: boolean | null } | null } | null }>(
     SAVE_MUTATION,
     {
-      userId: Number(userId),
+      userId: Number(cosmosId),
       elementIds: [Number(elementId)],
       clusterIdsToConnect: [Number(collection.id)],
       clusterIdsToDisconnect: [],
@@ -466,13 +485,22 @@ function collectionText(collection: VaultCollection): string {
   return lines.join("\n");
 }
 
-export function buildVaultInstructions(username: string): string {
+export function buildVaultInstructions(cosmos: VaultContext["cosmos"]): string {
   return [
-    `This server gives access to the reference vault of @${username}: their Cosmos (cosmos.so) collections, private ones included, and the images and videos that they copied on other sites with TasteRef.`,
+    cosmos
+      ? `This server gives access to the reference vault of @${cosmos.username}: their Cosmos (cosmos.so) collections, private ones included, and the images and videos that they copied on other sites with TasteRef.`
+      : "This server gives access to the reference vault of the user: the images and videos that they copied on any site with the TasteRef browser extension.",
     "The vault holds the user's saved design references: images and videos of UI, motion, layout, type and visual style that they saved as examples of what they like.",
     "A reference from another site has an id such as t123456789012345. It has no description until an agent writes one: when a result says that references need a description, call describe_references, unless the user waits for an urgent answer.",
-    "Use search_references to find saved references by meaning, list_references to see the newest saves, and list_collections to see the collections.",
-    "Use search_cosmos to find new references on all of Cosmos. Use save_reference only when the user asks you to save something.",
+    ...(cosmos
+      ? [
+          "Use search_references to find saved references by meaning, list_references to see the newest saves, and list_collections to see the collections.",
+          "Use search_cosmos to find new references on all of Cosmos. Use save_reference only when the user asks you to save something.",
+        ]
+      : [
+          "Use search_references to find saved references by the words of their descriptions, and list_references to see the newest saves.",
+          "Use search_cosmos to find new references on all of Cosmos (cosmos.so), a public library of design references. It needs no Cosmos account. list_collections and save_reference need one, and the user has not connected one: call them only when the user asks for their Cosmos collections, and the answer says how to connect it.",
+        ]),
     "The list and search tools return text only. Call get_reference with an id to see the image.",
     "",
     "First look at the images in the user's message. An image that they copied with TasteRef has a thin dark strip at its bottom edge with a label such as \"cosmos 1850854004-65 · call note_references\" or \"tasteref t123456789012345-42 · call note_references\": the reference id and two check digits. The strip is not part of the design.",
@@ -500,9 +528,9 @@ export function buildVaultInstructions(username: string): string {
 // ---------------------------------------------------------------------------------------------
 // Server
 
-/** `notice`: instructions for a signed-in user with no linked Cosmos account, in place of the usual ones. */
-export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer {
-  const server = new McpServer({ name: "cosmos-vault", version: "0.3.0" }, { instructions: notice ?? buildVaultInstructions(ctx.username) });
+export function buildVaultServer(ctx: DesignContext): McpServer {
+  const who = personName(ctx);
+  const server = new McpServer({ name: "cosmos-vault", version: "0.3.0" }, { instructions: buildVaultInstructions(ctx.cosmos) });
   /** Renders references with what the history says about each one. */
   const contextual = async <R extends Reference>(references: R[], render: (reference: R) => string): Promise<string> => {
     const used = await historyContext(ctx);
@@ -521,10 +549,11 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
     return errorResult(`Could not ${what}: ${message}`);
   }
 
-  const hasOwn = Boolean(ctx.own && ctx.userId);
-  const ownItems = async (): Promise<OwnItem[]> => (hasOwn ? ctx.own!.list(ctx.userId) : []);
-  const asOwn = (item: OwnItem): VaultReference => ({ ...ownReference(ctx.baseUrl, ctx.userId, item), collections: [] });
-  const NO_COSMOS = `Cosmos references are not in this result: the Cosmos link has no valid login token. ${RENEW_HINT}`;
+  const ownItems = (): Promise<OwnItem[]> => ctx.own.list(ctx.owner);
+  const asOwn = (item: OwnItem): VaultReference => ({ ...ownReference(ctx.baseUrl, ctx.owner, item), collections: [] });
+  const noCosmos = noCosmosNote(ctx) && `\n\n${noCosmosNote(ctx)}`;
+  /** For a vault with nothing in it at all. */
+  const EMPTY = 'The vault is empty. The user fills it: when they copy an image or a video on any site with the TasteRef browser extension, it is saved here.';
   /** A line that asks the agent to describe the references that have no description. */
   function describeNote(items: OwnItem[]): string {
     const open = items.filter((item) => !item.description).length;
@@ -533,8 +562,9 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
 
   /** Runs a tool body with the token. Gives the renew hint when the token is missing or refused. */
   async function withToken(what: string, run: (token: string, budget: Budget) => Promise<CallToolResult>): Promise<CallToolResult> {
+    if (!ctx.cosmos) return errorResult(CONNECT_HINT);
     const token = ctx.token();
-    if (!token) return errorResult(`The Cosmos link of @${ctx.username} has no valid login token. ${RENEW_HINT}`);
+    if (!token) return errorResult(`The Cosmos link of @${ctx.cosmos.username} has no valid login token. ${RENEW_HINT}`);
     try {
       return await run(token, new Budget());
     } catch (error) {
@@ -558,7 +588,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
     {
       title: "List Cosmos collections",
       description:
-        `List the Cosmos collections of @${ctx.username}, private ones included (marked private). Use the name or ` +
+        `List the Cosmos collections of ${who}, private ones included (marked private). Use the name or ` +
         "slug with list_references, search_references or save_reference. Give the nextCursor of a result as cursor " +
         "to get the next page.",
       inputSchema: {
@@ -577,8 +607,8 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
         const nextCursor = end < collections.length ? encode({ o: end } satisfies ListCursor) : undefined;
         let text =
           collections.length === 0
-            ? `@${ctx.username} has no collections.`
-            : `Collections ${position.o + 1} to ${end} of ${collections.length} of @${ctx.username}.\n\n${shown.map(collectionText).join("\n\n")}`;
+            ? `${who} has no collections.`
+            : `Collections ${position.o + 1} to ${end} of ${collections.length} of ${who}.\n\n${shown.map(collectionText).join("\n\n")}`;
         text += nextCursor ? `\n\nnextCursor: ${nextCursor}` : "";
         return {
           content: [{ type: "text", text }],
@@ -595,7 +625,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
   ): Promise<CallToolResult> {
     const position = options.cursor ? decodeListCursor(options.cursor) : { o: 0 };
     if (!position) return errorResult("The cursor is not valid. Use the nextCursor of a list_references result.");
-    let scope = `the vault of @${ctx.username}`;
+    let scope = `the vault of ${who}`;
     let collectionId: string | undefined;
     let chosen: VaultCollection[] = [];
     if (token) {
@@ -626,11 +656,13 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
     const nextCursor = more ? encode({ o: end, c: collectionId } satisfies ListCursor) : undefined;
     let text =
       shown.length === 0
-        ? `No references at this position in ${scope}.`
+        ? !ctx.cosmos && items.length === 0 && !options.collection
+          ? EMPTY
+          : `No references at this position in ${scope}.`
         : `References ${position.o + 1} to ${end} in ${scope}, newest saved first.\n\n${(await contextual(shown, vaultText))}`;
     text += nextCursor ? `\n\nnextCursor: ${nextCursor}` : "\n\nThis is the last page.";
     if (truncated) text += `\nThe vault is larger: only its newest ${MAX_ELEMENTS} references are available.`;
-    if (!token) text += `\n\n${NO_COSMOS}`;
+    if (!token) text += noCosmos;
     text += describeNote(items);
     return {
       content: [{ type: "text", text }],
@@ -643,7 +675,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
     {
       title: "List saved references",
       description:
-        `List the references @${ctx.username} saved on Cosmos or copied on other sites, newest saved first, from all collections or one. An ` +
+        `List the references ${who} saved on Cosmos or copied on other sites, newest saved first, from all collections or one. An ` +
         "element in more than one collection shows once, with its collections. Give the nextCursor of a result as " +
         "cursor to get the next page. The result is text only: call get_reference with an id to see the image.",
       inputSchema: {
@@ -654,7 +686,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     ({ collection, cursor, limit }) =>
-      !ctx.token() && hasOwn && !collection
+      !ctx.token() && !collection
         ? listReferences(undefined, new Budget(), { cursor, limit }).catch((error: unknown) => failure(error, "list the references"))
         : withToken("list the references", (token, budget) => listReferences(token, budget, { collection, cursor, limit })),
   );
@@ -664,7 +696,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
     {
       title: "Search saved references",
       description:
-        `Search the references @${ctx.username} saved on Cosmos or copied on other sites (the user's design references: UI, motion, layout, ` +
+        `Search the references ${who} saved on Cosmos or copied on other sites (the user's design references: UI, motion, layout, ` +
         "type and visual style). Cosmos ranks its results by meaning, so describe what you look for in plain words, " +
         'such as "dark dashboard with charts" or "playful onboarding animation". Use it when you need visual ' +
         'inspiration, or to find the reference the user mentioned ("like that reference I saved"). With no query it ' +
@@ -695,7 +727,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
         allOwnMatches.length > ownMatches.length
           ? `\n\n${allOwnMatches.length - ownMatches.length} more references from other sites match. Use more exact words to find them.`
           : "";
-      if (!ctx.token() && hasOwn && !collection) {
+      if (!ctx.token() && !collection) {
         try {
           if (!term) {
             const listed = await listReferences(undefined, new Budget(), { cursor, limit: kind ? 50 : limit });
@@ -703,15 +735,17 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
             const all = ((listed.structuredContent as { references?: VaultReference[] } | undefined)?.references ?? []).filter((r) => r.kind === kind);
             const shown = all.slice(0, limit ?? DEFAULT_LIMIT);
             return {
-              content: [{ type: "text", text: `${shown.length} ${kind}s among the newest saves.\n\n${(await contextual(shown, vaultText))}\n\n${NO_COSMOS}` }],
+              content: [{ type: "text", text: `${shown.length} ${kind}s among the newest saves.\n\n${(await contextual(shown, vaultText))}${noCosmos}` }],
               structuredContent: { returned: shown.length, references: shown },
             };
           }
           const text =
             (ownMatches.length === 0
-              ? `No references from other sites match "${term}". Try other words, or call list_references.`
+              ? !ctx.cosmos && items.length === 0
+                ? EMPTY
+                : `No references from other sites match "${term}". Try other words, or call list_references.`
               : `${ownMatches.length} references for "${term}", best match first. Call get_reference with an id to see one.\n\n${(await contextual(ownMatches, compactText))}`) +
-            `${ownRest}\n\n${NO_COSMOS}${describeNote(items)}`;
+            `${ownRest}${noCosmos}${describeNote(items)}`;
           return { content: [{ type: "text", text }], structuredContent: { query: term, returned: ownMatches.length, nextCursor: null, references: ownMatches } };
         } catch (error) {
           return failure(error, "search the references");
@@ -736,7 +770,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
         const position = cursor ? decodeSearchCursor(cursor) : undefined;
         if (cursor && !position) return errorResult("The cursor is not valid. Use the nextCursor of a search_references result.");
         let keep: ((reference: Reference) => boolean) | undefined;
-        let scope = `the vault of @${ctx.username}`;
+        let scope = `the vault of ${who}`;
         if (collection) {
           const { collection: found, error } = resolveCollection(await fetchCollections(ctx, token, budget), collection);
           if (!found) return errorResult(error!);
@@ -749,7 +783,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
           kind,
           limit: limit ?? DEFAULT_LIMIT,
           cursor: position,
-          userId: ctx.userId,
+          userId: ctx.cosmos?.id,
           token,
           keep,
         });
@@ -785,7 +819,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
       if (!id) return errorResult(`"${rawId}" is not a reference id. Use an id from search_references, such as 1754412159.`);
       let reference: Reference;
       if (isOwnId(id)) {
-        const item = hasOwn ? await ctx.own!.get(ctx.userId, id).catch(() => undefined) : undefined;
+        const item = await ctx.own.get(ctx.owner, id).catch(() => undefined);
         if (!item) return errorResult(`No reference in the vault has the id ${id}. Call list_references to find ids.`);
         reference = asOwn(item);
         const note = item.description ? "" : "\n\nThis reference has no description. Look at the image, then call describe_references with this id and your description.";
@@ -861,7 +895,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
     {
       title: "Save a reference to a Cosmos collection",
       description:
-        `Save a Cosmos element to one of the collections of @${ctx.username}. Use it only when the user asks you to ` +
+        `Save a Cosmos element to one of the collections of ${who}. Use it only when the user asks you to ` +
         "save something. The collection must exist: give its name, slug or id from list_collections. This tool never " +
         "makes a new collection. Saving an element that is already in the collection changes nothing.",
       inputSchema: {
@@ -876,7 +910,7 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
         if (!id) return errorResult(`"${rawId}" is not a reference id. Use an id such as 1754412159.`);
         const { collection: target, error } = resolveCollection(await fetchCollections(ctx, token, budget), collection);
         if (!target) return errorResult(error!);
-        await saveToCollection(ctx.userId, id, target, token);
+        await saveToCollection(ctx.cosmos!.id, id, target, token);
         return {
           content: [{ type: "text", text: `Saved ${id} (https://www.cosmos.so/e/${id}) to "${target.name}": ${target.url}` }],
           structuredContent: { saved: true, id, pageUrl: `https://www.cosmos.so/e/${id}`, collection: target, url: target.url },
@@ -910,13 +944,12 @@ export function buildVaultServer(ctx: DesignContext, notice?: string): McpServer
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ descriptions }) => {
-      if (!hasOwn) return errorResult("This account has no references from other sites.");
       try {
         const stored: string[] = [];
         const unknown: string[] = [];
         for (const entry of descriptions ?? []) {
           const id = parseId(entry.id);
-          if (id && isOwnId(id) && (await ctx.own!.describe(ctx.userId, id, entry.description, entry.tags ?? []))) stored.push(id);
+          if (id && isOwnId(id) && (await ctx.own.describe(ctx.owner, id, entry.description, entry.tags ?? []))) stored.push(id);
           else unknown.push(String(entry.id));
         }
         const open = (await ownItems()).filter((item) => !item.description);

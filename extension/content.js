@@ -21,12 +21,18 @@
     }
   };
 
+  // `url` is missing when only the page has the file (blob: and data: addresses, a stream): the copy
+  // then takes the pixels from the screen.
   const mediaSource = (el) => {
-    if (el.tagName === "IMG") return { kind: "image", url: el.currentSrc || el.src, alt: el.alt || undefined };
+    if (el.tagName === "IMG") {
+      const src = el.currentSrc || el.src;
+      return src ? { kind: "image", url: /^https?:/.test(src) ? src : undefined, alt: el.alt || undefined } : null;
+    }
     const src = [el.currentSrc, el.src, ...[...el.querySelectorAll("source")].map((s) => s.src)].find(
       (s) => s && /^https?:/.test(s),
     );
-    return src ? { kind: "video", url: src, alt: el.getAttribute("aria-label") || el.title || undefined } : null;
+    if (!src && !el.videoWidth) return null;
+    return { kind: "video", url: src, alt: el.getAttribute("aria-label") || el.title || undefined };
   };
 
   const visibleArea = (el) => {
@@ -119,7 +125,7 @@
     // 1 and 2. A Cosmos card under the cursor, or the open element page.
     const onCosmos = cosmosTarget(underCursor);
     if (onCosmos) {
-      return { elementId: onCosmos.elementId, copy: mark(onCosmos.el) };
+      return fromElement(onCosmos);
     }
 
     // 3. Any other site: the image or video at the cursor.
@@ -141,9 +147,56 @@
       }
       const media = mediaSource(el);
       if (!media) continue;
-      return { media, copy: mark(el) };
+      return { media, copy: number(el) };
     }
     return { error: "No image or video found. Hover one and try again." };
+  }
+
+  // The media is for a copy with no access to Cosmos: the element is then a picture like any other.
+  function fromElement({ elementId, el }) {
+    const media = (el && isMedia(el) && mediaSource(el)) || undefined;
+    return { elementId, media, pageUrl: `https://www.cosmos.so/e/${elementId}`, copy: number(el) };
+  }
+
+  // The element of each copy by its number.
+  const elements = new Map();
+  let copies = 0;
+  function number(el) {
+    const copy = ++copies;
+    elements.set(copy, el);
+    elements.delete(copy - 8);
+    return copy;
+  }
+
+  // Adds what the picture of the screen needs: the part of the element that is in view, in CSS pixels.
+  // What a copy before this one still shows goes away first, so that it is not in the picture. It
+  // comes back with the frame of this copy, or after a moment when no frame comes.
+  let hidden;
+  async function readyForCapture(found) {
+    const el = elements.get(found.copy);
+    if (!el?.isConnected) return found;
+    showOwn(false);
+    clearTimeout(hidden);
+    hidden = setTimeout(() => showOwn(true), 3000);
+    // The observer answers after the next paint. It knows every parent that cuts the element.
+    const box = await new Promise((resolve) => {
+      const observer = new IntersectionObserver(([entry]) => {
+        observer.disconnect();
+        resolve(entry.intersectionRect);
+      });
+      observer.observe(el);
+      setTimeout(() => resolve(null), 500);
+    });
+    // One more frame, so that the hidden parts are off the screen too.
+    await new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+      setTimeout(resolve, 200);
+    });
+    if (!box || box.width < 1 || box.height < 1) return found;
+    // A pinch zoom moves and enlarges the page under the window.
+    const { offsetLeft, offsetTop, scale } = visualViewport;
+    const area = { x: (box.x - offsetLeft) * scale, y: (box.y - offsetTop) * scale, width: box.width * scale, height: box.height * scale };
+    return { ...found, area, viewport: innerWidth };
   }
 
   // ---- What the user sees of a copy: a lime frame on the copied element, and its picture in the toast. ----
@@ -152,7 +205,13 @@
   // The picture of each copy by its number. Two copies can run at the same time, and each toast
   // must show the picture of its own copy.
   const pictures = new Map();
-  let copies = 0;
+  // The frames and flashes of light that run now.
+  const marks = new Set();
+
+  function showOwn(visible) {
+    document.getElementById("cosmos-copy-toast")?.style.setProperty("visibility", visible ? "visible" : "hidden");
+    if (!visible) for (const animation of marks) animation.finish();
+  }
 
   // The round corners of the element. Often a parent of the same size cuts them, not the element.
   function cornersOf(el, box) {
@@ -166,14 +225,15 @@
   }
 
   // Shows which element is copied: a frame that closes in on it, and a short flash of light.
-  // Returns the number of the copy.
-  function mark(el) {
-    const copy = ++copies;
-    if (!el?.isConnected) return copy;
+  function mark(copy) {
+    clearTimeout(hidden);
+    showOwn(true);
+    const el = elements.get(copy);
+    if (!el?.isConnected) return;
     pictures.set(copy, preview(el));
     pictures.delete(copy - 8);
     const box = el.getBoundingClientRect();
-    if (box.width < 8 || box.height < 8) return copy;
+    if (box.width < 8 || box.height < 8) return;
     const frame = document.createElement("div");
     Object.assign(frame.style, {
       position: "fixed",
@@ -198,17 +258,18 @@
           { opacity: 1, transform: "none", offset: 0.7 },
           { opacity: 0, transform: "none" },
         ];
-    frame.animate(frames, { duration: 1100, easing: "cubic-bezier(.16,1,.3,1)" }).finished.then(
-      () => frame.remove(),
-      () => frame.remove(),
-    );
+    const run = (node, steps, options) => {
+      const animation = node.animate(steps, options);
+      marks.add(animation);
+      return animation.finished.catch(() => {}).then(() => marks.delete(animation));
+    };
+    run(frame, frames, { duration: 1100, easing: "cubic-bezier(.16,1,.3,1)" }).then(() => frame.remove());
     if (!calm.matches) {
       // The light goes after the filter that the page has on the element, so a blur stays.
       const own = getComputedStyle(el).filter;
       const lit = `${own === "none" ? "" : `${own} `}brightness(1.35) saturate(1.15)`;
-      el.animate([{ filter: own }, { filter: lit, offset: 0.25 }, { filter: own }], { duration: 520, easing: "ease-out" });
+      run(el, [{ filter: own }, { filter: lit, offset: 0.25 }, { filter: own }], { duration: 520, easing: "ease-out" });
     }
-    return copy;
   }
 
   // A small picture of the copied element. A canvas shows the current frame of a video too, and it
@@ -237,7 +298,7 @@
   function previewFromSource(el) {
     const media = mediaSource(el);
     const poster = el.tagName === "VIDEO" && el.poster;
-    if (!media && !poster) return null;
+    if (!poster && !media?.url) return null;
     const shown = poster || media.kind === "image" ? document.createElement("img") : document.createElement("video");
     if (shown.tagName === "IMG") shown.src = poster || media.url;
     else Object.assign(shown, { src: `${media.url}#t=0.1`, muted: true, preload: "metadata", playsInline: true });
@@ -246,7 +307,7 @@
   }
 
   let toastTimer;
-  function toast(text, isError, copy) {
+  function toast(text, isError, copy, link) {
     let el = document.getElementById("cosmos-copy-toast");
     if (!el) {
       el = document.createElement("div");
@@ -275,13 +336,22 @@
     const picture = (!isError && pictures.get(copy)) || null;
     const label = document.createElement("span");
     label.textContent = text;
-    el.replaceChildren(...(picture ? [picture, label] : [label]));
+    const parts = picture ? [picture, label] : [label];
+    if (link) {
+      const anchor = document.createElement("a");
+      Object.assign(anchor, { textContent: link.text, href: link.href, target: "_blank", rel: "noreferrer" });
+      Object.assign(anchor.style, { color: LIME, font: "inherit", textDecoration: "underline", whiteSpace: "nowrap", pointerEvents: "auto", cursor: "pointer" });
+      // The page must not see this click: many close a dialog on any click.
+      for (const type of ["pointerdown", "mousedown", "click"]) anchor.addEventListener(type, (e) => e.stopPropagation());
+      parts.push(anchor);
+    }
+    el.replaceChildren(...parts);
     el.style.padding = picture ? "8px 18px 8px 8px" : "10px 16px";
     el.style.background = isError ? "#b42318" : "rgba(28, 28, 32, 0.94)";
     el.style.boxShadow = "0 0 0 1px rgba(255,255,255,.1), 0 18px 50px rgba(0,0,0,.55)";
     el.style.opacity = "1";
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.remove(), isError ? 5000 : 2500);
+    toastTimer = setTimeout(() => el.remove(), isError || link ? 6000 : 2500);
   }
 
   // On cosmos.so, plain "c" copies too. The Cosmos web app binds "c" on a hovered tile to its own
@@ -304,15 +374,17 @@
         if (isTextField(focused) || isTextField(document.activeElement)) return;
         const found = cosmosTarget(elementsUnderCursor());
         if (!found) return;
-        const target = { elementId: found.elementId };
         e.preventDefault();
         e.stopImmediatePropagation();
         swallowed = true;
         if (e.repeat) return;
-        const copy = mark(found.el);
-        chrome.runtime.sendMessage({ type: "cosmos-copy:copy", target, copy, add: e.shiftKey }).catch(() => {
-          toast("TasteRef was updated. Reload the page to copy.", true);
-        });
+        const add = e.shiftKey;
+        readyForCapture(fromElement(found))
+          .then((target) => chrome.runtime.sendMessage({ type: "cosmos-copy:copy", target, add }))
+          .catch(() => {
+            showOwn(true);
+            toast("TasteRef was updated. Reload the page to copy.", true);
+          });
       },
       { capture: true },
     );
@@ -332,7 +404,11 @@
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-    if (msg.type === "cosmos-copy:target") reply(findTarget());
-    if (msg.type === "cosmos-copy:toast" && !(msg.text.includes(DEMO) && Date.now() - lastDemo < 5000)) toast(msg.text, msg.isError, msg.copy);
+    if (msg.type === "cosmos-copy:target") {
+      readyForCapture(findTarget()).then(reply);
+      return true;
+    }
+    if (msg.type === "cosmos-copy:mark") mark(msg.copy);
+    if (msg.type === "cosmos-copy:toast" && !(msg.text.includes(DEMO) && Date.now() - lastDemo < 5000)) toast(msg.text, msg.isError, msg.copy, msg.link);
   });
 })();
