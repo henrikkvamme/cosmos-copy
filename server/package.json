@@ -11,7 +11,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "smoke": "npm run build && node scripts/smoke-all.mjs"
+    "test:welcome": "node scripts/setup-prompt.mjs && npm run build && node scripts/welcome.mjs",
+    "smoke": "node scripts/setup-prompt.mjs && npm run build && node scripts/smoke-all.mjs"
   },
   "dependencies": {
     "@better-auth/cimd": "^1.7.26",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
+    "playwright-core": "^1.66.1",
     "typescript": "^5.9.0"
   }
 }

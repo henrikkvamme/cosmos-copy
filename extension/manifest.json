@@ -1,36 +1,46 @@
 {
   "manifest_version": 3,
   "name": "TasteRef",
-  "version": "3.7.1",
-  "description": "Copy the image or video under your cursor on any site and paste it into AI agents as a design reference.",
+  "version": "4.0.0",
+  "minimum_chrome_version": "127",
+  "description": "Teach your agent your taste. Copy any image or video on the web and paste it into your AI agent as a design reference.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvD8kSjUduVYmGiR0VDLWV/GaP9urKK9JRbaGS0iphmZSLpAI1TWfpongCMuuImW842a6ro8EFg21nyz12cu3yli9SZh6erTUszwb9vpuRNCPfPjowCzNk2Pll3LBXzrry1+i1LaMmaKZVsxhApKU97j2zLMJJe3eSOg9fwz+tHr70BdYc2Raio7CeZXGhk6m/V5P88brP267QkeoKWbkhgEZqN3+sxnWkbAKtF4pm40rBY135hYjhDUyk29jdmqaCkELUsN3eRuzgpesEBTT/cMjvJ8y0lA90k/m7Gc1NL23ELzldHI0voZ25nOBQfH65f3Ztv9T2uRwbEp9+kTw2wIDAQAB",
   "permissions": [
-    "nativeMessaging",
     "activeTab",
     "scripting",
+    "clipboardWrite",
     "storage",
-    "cookies",
     "alarms"
   ],
+  "optional_permissions": [
+    "cookies"
+  ],
   "host_permissions": [
-    "https://www.cosmos.so/*",
     "https://tasteref.henrikkvamme.no/*"
+  ],
+  "optional_host_permissions": [
+    "https://www.cosmos.so/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://tasteref.henrikkvamme.no/*"
+    ]
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "clip.html"
+      ],
+      "matches": [
+        "<all_urls>"
+      ],
+      "use_dynamic_url": true
+    }
   ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
-  "content_scripts": [
-    {
-      "matches": [
-        "https://www.cosmos.so/*"
-      ],
-      "js": [
-        "content.js"
-      ],
-      "run_at": "document_start"
-    }
-  ],
   "action": {
     "default_title": "TasteRef",
     "default_popup": "popup.html",
