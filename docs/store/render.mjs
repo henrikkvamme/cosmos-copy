@@ -20,7 +20,7 @@ const items = await Promise.all(names.map(async name => {
   return {
     id: name, thumb, width, height, size, kind: "image",
     pageUrl: "https://github.com/henrikkvamme/cosmos-copy/blob/main/server/pages" + thumb.slice(7),
-    site: "github.com", savedAt: "2026-12-26T12:00Z",
+    site: "github.com", savedAt: `2026-12-${26 - 3 * names.indexOf(name)}T12:00Z`,
   };
 }));
 const vault = {

@@ -101,7 +101,7 @@ window.ready = (async () => {
       .brand { zoom: 1.5; }
       #view { padding-top: 60px; padding-bottom: 240px; }
       #view > :not(h1) { zoom: 1.55; }
-    ` : ".ref .view img { transition: none; } .top { zoom: 1.16; padding-inline: 21px; } .ref figcaption { font-size: 14px; }";
+    ` : ".ref .view img { transition: none; } .top { zoom: 1.16; padding-inline: 21px; } .ref figcaption { font-size: 14px; } #total { visibility: hidden; } .ref figcaption a { display: none; }";
     doc.head.append(style);
     await Promise.all([...doc.images].map(img => img.decode()));
     await doc.fonts.ready;

@@ -70,10 +70,13 @@ await main(async () => {
     check(`v${version}: the old key and username still open the vault`, store.authenticate("ada", "key-11".padEnd(40, "x"), quiet)?.owner === "11" && !store.authenticate("bob", "key-11".padEnd(40, "x"), quiet));
     check(`v${version}: pick data under a username must move only from version 1`, store.legacyOwners.size === (version === 1 ? 2 : 0));
     if (version === 2) check("v2: the signed-in user keeps the account", (await store.personAccount("user-ada")).owner === "11");
+    // authenticate() writes "last seen" in the background. Let it finish before the second start.
+    await store.save();
+    const settled = await readLinks(dir);
     const again = new LinkStore(dir);
     await again.load(quiet);
     await again.save();
-    check(`v${version}: a second start changes nothing and makes no second copy`, JSON.stringify((await readLinks(dir)).accounts) === JSON.stringify(after.accounts) && (await readdir(dir)).filter((name) => name.includes("copy")).length === 1);
+    check(`v${version}: a second start changes nothing and makes no second copy`, JSON.stringify((await readLinks(dir)).accounts) === JSON.stringify(settled.accounts) && (await readdir(dir)).filter((name) => name.includes("copy")).length === 1);
 
     // A rollback put the old file back: the first copy stays.
     await writeFile(join(dir, "links.json"), JSON.stringify({ ...files[version], accounts: {} }));
