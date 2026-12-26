@@ -53,13 +53,10 @@ a.pill:hover .arrow { transform: rotate(45deg); }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .actions.left { justify-content: flex-start; }
 
-/* ---- Keycaps. A key goes down while it is held, on this page too. ---- */
+/* ---- Keycaps, as in the scene of How it works. ---- */
 kbd { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(#2b2b30, #1c1c20); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 3px 0 #050506; font: 500 19px/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; color: var(--text); transition: transform 0.12s, box-shadow 0.12s, background 0.12s; }
 .keys { display: inline-flex; gap: 6px; padding: 8px 8px 11px; border-radius: 20px; background: rgba(13, 13, 14, 0.6); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07); }
 .keys kbd:last-child { background: var(--accent); color: var(--on-accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 3px 0 color-mix(in oklab, var(--accent), #000 55%); }
-button.keys:hover kbd { transform: translateY(-1px); }
-.keys kbd.down, button.keys:hover kbd.down { transform: translateY(3px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 #050506; background: #34343a; }
-.keys kbd:last-child.down, button.keys:hover kbd:last-child.down { background: #e2f57a; box-shadow: 0 0 0 #5d6c12, 0 0 28px rgba(198, 227, 58, 0.7); }
 .keys.small { gap: 4px; padding: 5px 5px 7px; border-radius: 13px; background: rgba(13, 13, 14, 0.86); }
 .keys.small kbd { width: 28px; height: 28px; border-radius: 8px; font-size: 13px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 0 #050506; }
 
@@ -107,6 +104,19 @@ button.keys:hover kbd { transform: translateY(-1px); }
 .hero h1 { font-size: clamp(38px, 5.7vw, 88px); letter-spacing: -0.05em; }
 .hero .sub { margin-top: 18px; color: #a9a9b0; font-size: clamp(16px, 1.4vw, 19px); text-wrap: balance; }
 .hero .actions { align-items: center; gap: 14px; margin-top: clamp(28px, 4.4svh, 44px); }
+/* The copy demo button: a quiet pair to the Install pill, with the shortcut as three small keys. A key goes down while it is
+   held, on this page too. The word turns to a check while the demo plays. */
+#keys { align-items: center; justify-content: center; gap: 4px; width: 168px; height: 48px; padding: 0; border-radius: 999px; background: linear-gradient(#27272a, #1a1a1d); box-shadow: inset 0 1px rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 2px 4px rgba(0, 0, 0, 0.27); font-size: 15px; font-weight: 500; transition: filter 0.18s, box-shadow 0.18s; }
+#keys:hover { filter: brightness(1.23); }
+#keys:active { filter: brightness(0.94); box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.47), inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+#keys svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+#keys kbd { width: 26px; height: 26px; border-radius: 7px; background: rgba(255, 255, 255, 0.06); color: #dedee2; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.33); transition: transform 0.11s var(--out), box-shadow 0.11s, background-color 0.14s, color 0.14s; }
+#keys:hover kbd { color: #fff; }
+#keys kbd.down, #keys:active kbd { transform: translateY(1px); background: #111113; color: #fff; box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.67), 0 1px rgba(255, 255, 255, 0.08); }
+.keys-word { position: relative; display: grid; place-items: center; margin-inline: 5px 9px; }
+#keys .keys-word svg { position: absolute; width: 18px; height: 18px; color: var(--accent); visibility: hidden; }
+.hero.snap .keys-word span { visibility: hidden; }
+.hero.snap #keys .keys-word svg { visibility: visible; }
 
 /* The copy demo on the hero: four corners close in, and the picture flashes. */
 .viewfinder { position: absolute; inset: 22px; z-index: 5; pointer-events: none; opacity: 0; }
@@ -408,11 +418,12 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--surface2); color:
 }
 /* The button and the keycaps stay in one row on a phone. */
 @media (max-width: 440px) {
-  .hero-text { padding: 0 12px; }
+  .hero-text { padding: 0 8px; }
   .hero .actions { gap: 8px; }
   .hero .pill { font-size: 14px; padding-left: 18px; gap: 8px; }
-  .hero .keys { padding: 6px 6px 9px; border-radius: 17px; }
-  .hero .keys kbd { width: 38px; height: 38px; border-radius: 11px; font-size: 17px; }
+  #keys { width: 142px; font-size: 14px; }
+  #keys kbd { width: 23px; height: 24px; }
+  .keys-word { margin-inline: 2px 5px; }
 }
 @media (max-width: 600px) {
   .hero { margin: 6px; min-height: calc(100svh - 12px); border-radius: 22px; }
@@ -432,5 +443,5 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--surface2); color:
   .scene, .scene * { transition: none !important; }
   .scene { transform: none; }
   .js [data-reveal], .js .free .bill div { opacity: 1; transform: none; transition: none; }
-  .pill, .pill .arrow, .scene > *, .scene *, .wall img { transition: none; }
+  .pill, .pill .arrow, #keys, #keys kbd, .scene > *, .scene *, .wall img { transition: none; }
 }
