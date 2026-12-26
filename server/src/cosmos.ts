@@ -550,10 +550,10 @@ export async function searchElements(options: {
 
 const SIMILAR_QUERY = `
 query CosmosMcpSimilarElements($elementId: ElementId!) {
-  similarElements(elementIds: [$elementId]) {
-    items { id videoUrl image { url width height } }
+  similarElementsV2(elementIds: [$elementId]) {
+    items { ...Element }
   }
-}`;
+}${ELEMENT_FIELDS}`;
 const SIMILAR_TTL_MS = 60 * 60_000;
 const MAX_CACHED_SIMILAR = 200;
 const MAX_SIMILAR = 200;
@@ -571,25 +571,15 @@ export interface SimilarElement {
 const similar = new Map<string, CacheEntry<SimilarElement[]>>();
 
 async function fetchSimilar(id: string): Promise<SimilarElement[]> {
-  const data = await graphql<{
-    similarElements: {
-      items: { id: number | string; videoUrl?: string | null; image?: { url?: string | null; width?: number | null; height?: number | null } | null }[];
-    } | null;
-  }>(SIMILAR_QUERY, { elementId: Number(id) });
+  const data = await graphql<{ similarElementsV2: { items: RawElement[] } | null }>(SIMILAR_QUERY, { elementId: Number(id) });
   const found: SimilarElement[] = [];
   const seen = new Set<string>([id]);
-  for (const item of data.similarElements?.items ?? []) {
-    const itemId = String(item.id);
-    const thumb = item.image?.url;
-    if (seen.has(itemId) || !thumb || !thumb.startsWith("https://cdn.cosmos.so/")) continue;
-    seen.add(itemId);
-    found.push({
-      id: itemId,
-      thumb,
-      width: item.image?.width ?? undefined,
-      height: item.image?.height ?? undefined,
-      kind: item.videoUrl ? "video" : "image",
-    });
+  for (const item of data.similarElementsV2?.items ?? []) {
+    const reference = toReference(item);
+    const thumb = reference.thumbnailUrl;
+    if (seen.has(reference.id) || !thumb || !thumb.startsWith("https://cdn.cosmos.so/")) continue;
+    seen.add(reference.id);
+    found.push({ id: reference.id, thumb, width: reference.width, height: reference.height, kind: reference.kind === "video" ? "video" : "image" });
     if (found.length >= MAX_SIMILAR) break;
   }
   return found;

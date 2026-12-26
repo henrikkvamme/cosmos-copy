@@ -282,7 +282,7 @@ go through the fake to the real Cosmos API, so the public endpoint, `search_cosm
   server reads the JSON-LD block of `https://www.cosmos.so/e/<id>`.
 - Images come from `https://cdn.cosmos.so`.
 - The server fetches only `api.cosmos.so`, `www.cosmos.so` and `cdn.cosmos.so`.
-- "More like these" uses `similarElements(elementIds: [<id>])`, anonymously. It takes one id, so
+- "More like these" uses `similarElementsV2(elementIds: [<id>])`, anonymously. It takes one id, so
   the server asks once per pick and takes the results round robin.
 - Memory caches (public data only): a collection for 60 seconds (the last good copy for one hour
   when Cosmos fails), a single element for one hour, a downscaled image for 24 hours (64 MB in total).
