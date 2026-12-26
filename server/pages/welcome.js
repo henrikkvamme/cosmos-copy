@@ -10,6 +10,7 @@ const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/.tes
   (mac && navigator.maxTouchPoints > 1);
 
 let checking = false;
+let misses = 0;
 let paused = false;
 let current;
 let previousCopy;
@@ -50,6 +51,7 @@ function failure(message, retry = refresh) {
   show("error", () => {
     view.append(el("h1", message), action("Try again", () => {
       paused = false;
+      misses = 0;
       retry();
     }));
   }, message);
@@ -243,6 +245,7 @@ async function refresh() {
         const { user } = await api("/account/api/me");
         if (paused) return;
         if (!user) {
+          misses = 0;
           if (current !== "manual") setup(false);
           return;
         }
@@ -252,12 +255,14 @@ async function refresh() {
         if (!result?.ok) throw new Error("Connection failed");
         status.device = result.device;
       }
+      misses = 0;
       if (!paused) connected(status);
       return;
     }
     install();
   } catch {
-    if (!paused) failure("Couldn’t connect to TasteRef.");
+    // The page waits for minutes while the agent works: one lost request must not replace it.
+    if (!paused && ++misses >= 3) failure("Couldn’t connect to TasteRef.");
   } finally {
     checking = false;
   }
