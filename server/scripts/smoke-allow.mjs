@@ -196,7 +196,8 @@ await main(async () => {
   // ---- The script that connects the extension ----
   {
     const source = await readFile(join(SERVER_DIR, "pages/extension.js"), "utf8");
-    const load = ({ status, connect, fetchOk = true, chrome = true }) => {
+    const [STORE, UNPACKED] = ["eledonkjkggoioohjinafjplenedpich", "gdkbjkepnfmnonhgfjmklmmnboiamdad"];
+    const load = ({ status, connect, fetchOk = true, chrome = true, installed = UNPACKED }) => {
       const sent = [];
       const fetched = [];
       const sandbox = {
@@ -209,7 +210,7 @@ await main(async () => {
                 runtime: {
                   sendMessage(id, message, done) {
                     sent.push({ id, message });
-                    const answer = message.type === "status" ? status : connect;
+                    const answer = id !== installed ? undefined : message.type === "status" ? status : connect;
                     if (answer === "throw") throw new Error("no");
                     if (answer !== "silent") setTimeout(() => done(answer), 1);
                   },
@@ -223,9 +224,12 @@ await main(async () => {
     };
     const off = { ok: true, version: "5", connected: false, device: null };
     const on = { ...off, connected: true, device: { email: "a@x.example" } };
-    const good = load({ status: off, connect: { ok: true, device: { email: "a@x.example" } } });
-    const answer = await good.page.connect("a@x.example");
-    check("extension.js: a browser that is not connected gets a code", answer.state === "connected" && good.sent.length === 2 && good.sent[1].id === "gdkbjkepnfmnonhgfjmklmmnboiamdad" && JSON.stringify(good.sent[1].message) === '{"type":"connect","code":"the-code"}' && good.fetched.join() === "/account/api/device-code,POST", { answer, sent: good.sent });
+    for (const [name, installed] of Object.entries({ "from the store": STORE, unpacked: UNPACKED })) {
+      const good = load({ installed, status: off, connect: { ok: true, device: { email: "a@x.example" } } });
+      const answer = await good.page.connect("a@x.example");
+      const connects = good.sent.filter(({ message }) => message.type === "connect");
+      check(`extension.js: a browser that is not connected gets a code (${name})`, answer.state === "connected" && connects.length === 1 && connects[0].id === installed && JSON.stringify(connects[0].message) === '{"type":"connect","code":"the-code"}' && good.fetched.join() === "/account/api/device-code,POST", { answer, sent: good.sent });
+    }
     for (const [name, setup] of Object.entries({ "another browser than Chrome": { chrome: false }, "no such extension": { status: undefined }, "no answer": { status: "silent" }, "a call that fails": { status: "throw" } })) {
       const box = load(setup);
       check(`extension.js: ${name}: nothing happens, and no code is made`, (await box.page.connect("a@x.example")).state === "none" && box.fetched.length === 0);

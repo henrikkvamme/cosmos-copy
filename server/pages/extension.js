@@ -11,8 +11,8 @@
 //          {state: "failed", error, code}
 //       connect(email, {move: true}) also moves a browser of another account to this one.
 (() => {
-  /** The ids of the extension. The id in the Chrome Web Store comes here too. */
-  const IDS = ["gdkbjkepnfmnonhgfjmklmmnboiamdad"];
+  /** The ids of the extension: from the Chrome Web Store, and loaded unpacked. Keep equal to welcome.js. */
+  const IDS = ["eledonkjkggoioohjinafjplenedpich", "gdkbjkepnfmnonhgfjmklmmnboiamdad"];
   const STATUS_MS = 1500;
   const CONNECT_MS = 10_000;
 

@@ -1,7 +1,8 @@
 import prompt from "./setup-prompt.js";
 
 const STORE_URL = "";
-const EXTENSION_IDS = ["gdkbjkepnfmnonhgfjmklmmnboiamdad"];
+// From the Chrome Web Store, and loaded unpacked. Keep equal to extension.js.
+const EXTENSION_IDS = ["eledonkjkggoioohjinafjplenedpich", "gdkbjkepnfmnonhgfjmklmmnboiamdad"];
 const product = document.querySelector("h1").textContent;
 const main = document.querySelector("main");
 const view = document.querySelector("#view");
