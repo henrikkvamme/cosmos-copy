@@ -133,18 +133,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; width:
 .wall figure { position: relative; }
 .snap:not(.hero)::after { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: inset 0 0 0 3px var(--accent); pointer-events: none; animation: frame 1.1s var(--out); }
 @keyframes frame { 0% { opacity: 0; transform: scale(1.04); } 18% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; } }
-/* The picks of the visitor, at the bottom of the window. */
-.tray { position: fixed; left: 50%; bottom: 20px; z-index: 50; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 24px); padding: 8px 8px 8px 16px; border-radius: 16px; background: rgba(28, 28, 32, 0.92); box-shadow: 0 0 0 1px var(--border), 0 18px 50px rgba(0, 0, 0, 0.55); font-size: 14px; white-space: nowrap; opacity: 0; visibility: hidden; transform: translate(-50%, 0); transition: opacity 0.3s, visibility 0s 0.3s; }
-.tray.in { opacity: 1; visibility: visible; transition-delay: 0s; }
-.tray-picks { display: flex; gap: 6px; }
-.tray-picks canvas { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; box-shadow: 0 0 0 1px var(--border); }
-.tray-note { color: var(--muted); font-size: 13px; }
-.tray-reset { height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.08); color: inherit; font: inherit; cursor: pointer; transition: background 0.2s; }
-.tray-reset:hover { background: rgba(255, 255, 255, 0.16); }
-.tray-picks .coming { opacity: 0; }
-.tray-picks .again { animation: again 0.6s 0.5s var(--out); }
-@keyframes again { 30% { transform: scale(1.18); box-shadow: 0 0 0 2px var(--accent), 0 0 18px color-mix(in oklab, var(--accent), transparent 50%); } }
-.flyer { position: fixed; left: 0; top: 0; z-index: 60; width: 40px; height: 40px; transform-origin: 0 0; border-radius: 8px; pointer-events: none; box-shadow: 0 0 0 2px var(--accent), 0 20px 60px rgba(0, 0, 0, 0.6); }
 .try { display: flex; justify-content: center; margin: 28px 0 0; color: var(--muted); font-size: 15px; }
 .try kbd { display: inline-grid; place-items: center; min-width: 24px; height: 24px; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.09); color: var(--text); font: 13px/1 inherit; }
 .try kbd:last-child { background: var(--accent); color: var(--on-accent); }
@@ -436,7 +424,6 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--surface2); color:
   .fog i, .fog.near i, .wisps i { width: 800%; }
   .viewfinder { inset: 14px; }
 }
-@media (max-width: 640px) { .tray-note, .tray-label { display: none; } .tray { padding-left: 8px; } }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .hero .back, .hero-text > *, .wisps i, .fog i, .wire i, .scene *, .scene *::before { animation: none !important; }
