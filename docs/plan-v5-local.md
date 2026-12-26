@@ -1,5 +1,7 @@
 # Plan v5: a local TasteRef with a simple install
 
+> Replaced on 2026-12-26 by `plan-v6-extension-only.md`. None of this plan was built.
+
 Agreed with Henrik on 2026-11-27. TasteRef runs on the user's Mac: the vault is a folder there, agents
 connect to a local MCP server, and the install needs no account. Cosmos becomes an optional extra. The
 hosted vault stays up for existing users; a cloud option comes later as a project of its own.
