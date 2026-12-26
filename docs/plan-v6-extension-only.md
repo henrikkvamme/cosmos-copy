@@ -5,11 +5,14 @@ helper. The vault stays on Henrik's hosted server. Sign-in is mandatory, and eac
 
 ## All that the user does
 
-1. Clicks "Add to Chrome" in the Chrome Web Store. The welcome page opens.
-2. Clicks "Continue with Google" there. The page connects the extension by itself.
-3. Clicks "Copy setup", pastes it into their agent, and clicks "Allow" in the browser. The person is
-   already signed in there, so it is one click.
-4. Hovers a picture, presses Option+Shift+C and pastes.
+1. Clicks "Add to Chrome" in the Chrome Web Store. The welcome page opens, with one button.
+2. Clicks "Copy setup" and pastes it into their agent. The agent adds the server and opens the browser.
+3. Clicks "Continue with Google" on that page. This one click signs in, allows the agent and connects
+   the extension. The page then shows a sample picture.
+4. Hovers the picture, presses Option+Shift+C and pastes.
+
+A second agent needs only the paste and one "Allow". A person who wants no agent yet can sign in from a
+small link on the welcome page.
 
 Anything that adds a step for the user is a bug in this plan. Cosmos is an optional extra.
 
@@ -22,6 +25,8 @@ Anything that adds a step for the user is a bug in this plan. Cosmos is an optio
   the copy still lands on the clipboard. The toast says that it was not saved and links to `/vault`.
   The welcome page, the popup and `/vault` show how much is used.
 - **Video:** the paste is a still frame with the ID strip. The agent reads the video from the vault.
+- **Compression:** the vault stores a small version by default, not the original. The clipboard still
+  gets the picture at good quality. See "Compression".
 - **Several copies:** they paste as one combined picture, because Chrome takes one clipboard item.
 
 ## Facts tested (2026-12-26, Chromium 158 on Linux, throwaway extension)
@@ -71,15 +76,36 @@ origin only). The extension calls `POST /device` with its own key. The page neve
 own origin can hand over a code, and the extension checks the sender, so another site cannot connect a
 browser to its own vault.
 
-The agent opens `/login`. A signed-in person goes straight to `/consent`: one page, one button. The
-Allow click stays: without it, any client could take the vault. A copy before the sign-in still works
-on the clipboard, without the ID strip, and the toast links to `/welcome`.
+The agent opens `/login`. The page names the agent and the host of its client id, and says what it may
+do: read and change the vault.
+
+- **Not signed in:** one button, "Continue with Google and allow <agent>". The server keeps that choice
+  for this one authorization request, this browser and 10 minutes, and grants the consent after the
+  sign-in. A changed request, another browser or a second use shows the normal Allow page.
+- **Signed in:** one button, "Allow".
+
+A grant always needs a click on our own page that names the agent. Without that, any client could take
+the vault. Each signed-in page of ours, also the one after the grant, connects the extension with a
+code when the extension is there and not connected.
+
+A copy before the sign-in still works on the clipboard, without the ID strip, and the toast links to
+`/welcome`.
 
 Cosmos is no longer needed for a vault, and `NOT_LINKED` goes away: a person with no Cosmos account gets
 the vault tools, and the Cosmos tools say how to connect it.
 
 An owner is no longer a Cosmos user id. Existing accounts keep their owner id, their vault, their
 devices and their grants. A new owner gets an id that can never look like a Cosmos id.
+
+### Compression
+
+- **Pictures:** WebP, long edge at most 2048 px, quality 80. Keep the original bytes when they are
+  smaller. Animated pictures stay animated.
+- **Videos:** MP4 (H.264), long edge at most 1280 px, at most 30 frames a second, CRF 28, no sound,
+  `faststart`. Keep the original when it is smaller. The save answers at once with the original stored,
+  and one job at a time with low priority replaces it. A restart picks up unfinished jobs.
+- The hash of the original stays in the index, so the same file copied twice is still found.
+- `usedBytes` counts what is stored. Files that are in a vault today stay as they are.
 
 ## Extension
 
