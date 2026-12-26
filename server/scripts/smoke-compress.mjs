@@ -2,6 +2,7 @@
 // disk guard. No server. Run it after `npm run build`:  node scripts/smoke-compress.mjs
 // The video checks need ffmpeg.
 
+import { crc32 } from "node:zlib";
 import { execFile } from "node:child_process";
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,6 +37,19 @@ const done = (box, id, owner) => until(() => stored(box, id, owner), (item) => i
 const mediaOf = ({ dir }, owner = "p_1") => readdir(join(dir, "vault", owner, "media")).catch(() => []);
 const noise = (width, height) => sharp({ create: { width, height, channels: 3, noise: { type: "gaussian", mean: 128, sigma: 40 }, background: "#000" } });
 
+const pngChunk = (type, data) => {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const length = Buffer.alloc(4), sum = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  sum.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, sum]);
+};
+function pngChunks(png) {
+  const chunks = [];
+  for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12) chunks.push({ type: png.toString("latin1", at + 4, at + 8), data: png.subarray(at + 8, at + 8 + png.readUInt32BE(at)) });
+  return chunks;
+}
+
 /** An animation: one colour per frame, with noise so that it has a size. */
 async function animation(format, width = 200, height = 120, frames = 5) {
   const parts = await Promise.all(Array.from({ length: frames }, () => noise(width, height).png().toBuffer()));
@@ -66,6 +80,19 @@ await main(async () => {
       const { data, info } = await sharp(await bytesOf(box, item)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       const alpha = (x, y) => data[(y * info.width + x) * 4 + 3];
       check("a transparent PNG stays transparent", item.mime === "image/webp" && alpha(2, 2) === 0 && alpha(400, 300) === 255, { mime: item.mime, corner: alpha(2, 2) });
+    })(),
+    (async () => {
+      const box = newVault();
+      const [first, second] = await Promise.all([0, 1].map(async () => pngChunks(await noise(300, 200).png().toBuffer())));
+      const of = (chunks, type) => Buffer.concat(chunks.filter((chunk) => chunk.type === type).map((chunk) => chunk.data));
+      const number = (...values) => Buffer.concat(values.map((value) => ((bytes) => (bytes.writeUInt32BE(value), bytes))(Buffer.alloc(4))));
+      const control = (sequence) => pngChunk("fcTL", Buffer.concat([number(sequence, 300, 200, 0, 0), Buffer.from([0, 9, 0, 100, 0, 0])]));
+      const moving = Buffer.concat([
+        Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), pngChunk("IHDR", of(first, "IHDR")), pngChunk("acTL", number(2, 0)),
+        control(0), pngChunk("IDAT", of(first, "IDAT")), control(1), pngChunk("fdAT", Buffer.concat([number(2), of(second, "IDAT")])), pngChunk("IEND", Buffer.alloc(0)),
+      ]);
+      const { item } = await put(box, moving);
+      check("an animated PNG is kept as it is: a smaller copy would be a still picture", item.mime === "image/png" && item.pending === undefined && (await bytesOf(box, item)).equals(moving), item);
     })(),
     (async () => {
       const box = newVault();

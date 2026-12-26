@@ -115,7 +115,8 @@ async function original(tab, media, id, save, signal) {
   return { blob, saved: res.headers.get("x-saved") };
 }
 
-const isFull = (err) => err.status === 507 || /full/.test(err.code ?? "");
+// The server also answers 507 when its own disk is full ("server_full"). That is not the person's vault.
+const isFull = (err) => err.code === "vault_full";
 
 async function upload(tab, media, id, blob) {
   const meta = { id, kind: "image", pageUrl: media.pageUrl, pageTitle: tab.title, alt: media.alt, sourceUrl: media.url };

@@ -185,7 +185,7 @@ function practice(shortcut) {
 const size = bytes => bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(bytes / 1024 ** 2)} MB`;
 
 function connected({ device, shortcut, lastCopyAt }) {
-  if (!device) return failure("Couldn’t reach your vault.");
+  if (!device) throw new Error("No answer about the vault");
   const agent = device.agents.length > 0;
   if (agent) localStorage.removeItem("welcome.withoutAgent");
   if (!agent && !localStorage.getItem("welcome.withoutAgent")) {
@@ -252,11 +252,13 @@ async function refresh() {
         const { code } = await api("/account/api/device-code", {});
         if (!code) throw new Error("Missing code");
         const result = await send(id, { type: "connect", code });
+        // This browser has an older vault of its own, or the person has too many browsers. Another try does not change that.
+        if (["other_vault", "too_many_devices"].includes(result?.code)) return failure(result.error);
         if (!result?.ok) throw new Error("Connection failed");
         status.device = result.device;
       }
-      misses = 0;
       if (!paused) connected(status);
+      misses = 0;
       return;
     }
     install();

@@ -97,6 +97,28 @@ await main(async () => {
     check("no copy possible: the old file stays as it is and nothing is written", saved.error && !store.writable && (await readFile(join(dir, "links.json"), "utf8")) === before);
     check("no copy possible: the old accounts still work", store.authenticate("ada", "key-11".padEnd(40, "x"), quiet)?.owner === "11");
   }
+  {
+    // links.json is there and cannot be read. root reads any file, so a directory stands for it.
+    const dir = await newDir();
+    await mkdir(join(dir, "links.json"));
+    const store = new LinkStore(dir);
+    await store.load(log);
+    store.dropped.push("11");
+    let deleted = 0;
+    store.onAccountDeleted = () => (deleted += 1);
+    const saved = await outcome(store.personAccount("ada"));
+    check("a links.json that cannot be read is never written over", saved.error && !store.writable && deleted === 0 && (await stat(join(dir, "links.json"))).isDirectory());
+    const file = join(await newDir(), "links.json");
+    await writeFile(file, JSON.stringify(files[2]));
+    await chmod(file, 0o000);
+    if (process.getuid?.() !== 0) {
+      const locked = new LinkStore(join(file, ".."));
+      await locked.load(log);
+      const refused = await outcome(locked.personAccount("ada"));
+      await chmod(file, 0o600);
+      check("  also with no right to read it", refused.error && (await readFile(file, "utf8")) === JSON.stringify(files[2]));
+    }
+  }
   check("an owner id of a person is never like a Cosmos user id", /^p_[0-9a-f]{32}$/.test(newOwnerId()) && newOwnerId() !== newOwnerId());
 
   // ---- A person with no Cosmos ----

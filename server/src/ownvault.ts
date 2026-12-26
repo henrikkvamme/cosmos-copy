@@ -13,7 +13,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { compressPicture, compressVideo, MAX_PIXELS } from "./compress.js";
@@ -103,6 +103,8 @@ export interface CheckedFile {
   width: number;
   height: number;
   animated: boolean;
+  /** An animation that a smaller copy would stop, so the original is kept. */
+  keep?: true;
   /** A video: its still frame, a JPEG file next to the file. The caller of check() deletes it. */
   frame?: string;
 }
@@ -197,6 +199,25 @@ function hashFile(file: string): Promise<string> {
       .on("error", reject)
       .on("end", () => resolve(hash.digest("hex")));
   });
+}
+
+/** True for an animated PNG: it has an "acTL" chunk before the picture data. sharp sees only its first frame. */
+async function isAnimatedPng(file: string): Promise<boolean> {
+  const handle = await open(file, "r");
+  try {
+    const head = Buffer.alloc(8);
+    // Chunks that can stand before the picture data are few. A colour profile can be large, so jump from one to the next.
+    for (let at = 8, chunks = 0; chunks < 200; chunks++) {
+      if ((await handle.read(head, 0, 8, at)).bytesRead < 8) return false;
+      const type = head.toString("latin1", 4, 8);
+      if (type === "acTL") return true;
+      if (type === "IDAT") return false;
+      at += head.readUInt32BE(0) + 12;
+    }
+    return false;
+  } finally {
+    await handle.close();
+  }
 }
 
 async function makeThumb(input: string | Buffer, target: string, longEdge = THUMB_LONG_EDGE): Promise<void> {
@@ -378,7 +399,7 @@ export class OwnVault {
       const type = info?.format ? IMAGE_TYPES[info.format === "heif" && info.compression === "av1" ? "avif" : info.format] : undefined;
       if (!type || !info?.width || !info.height) throw new VaultError(415, "The file is not an image that the vault keeps (JPEG, PNG, WebP, GIF, AVIF).");
       const turned = (info.orientation ?? 1) >= 5;
-      return { type, sha256, width: turned ? info.height : info.width, height: turned ? info.width : info.height, animated: (info.pages ?? 1) > 1 };
+      return { type, sha256, width: turned ? info.height : info.width, height: turned ? info.width : info.height, animated: (info.pages ?? 1) > 1, ...(info.format === "png" && (await isAnimatedPng(file)) ? { keep: true } : {}) };
     }
 
     const type = videoType(await readHead(file, 16));
@@ -447,7 +468,7 @@ export class OwnVault {
         let media = temporary;
         if (meta.kind === "video" || info.animated) {
           item.pending = 0;
-        } else {
+        } else if (!info.keep) {
           const packed = await compressPicture(temporary, false).catch((error: unknown) => {
             this.log({ level: "error", event: "vault_compress_failed", kind: item.kind, error: (error as Error).message.slice(0, 200) });
             return undefined;

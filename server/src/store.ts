@@ -172,7 +172,7 @@ export class LinkStore {
   private data: FileData = { version: 3, accounts: {} };
   private writes: Promise<void> = Promise.resolve();
   private turns: Promise<void> = Promise.resolve();
-  /** Set when the file of an older version could not be copied: it must not be overwritten then. */
+  /** Set when links.json is there but could not be read, or not copied before its first change: it must not be overwritten then. */
   private locked = false;
   /** Connect tickets by the SHA-256 hash of the ticket. In memory only: a restart ends them. */
   private readonly tickets = new Map<string, Ticket>();
@@ -212,6 +212,9 @@ export class LinkStore {
       text = await readFile(this.file, "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        // The accounts are in that file. A write from this empty state would delete them all.
+        this.locked = true;
+        this.writable = false;
         log({ level: "error", event: "store_unreadable", error: (error as Error).message });
       }
       return;
@@ -301,7 +304,7 @@ export class LinkStore {
   }
 
   private async writeFile(): Promise<void> {
-    if (this.locked) throw new Error("links.json of the older version could not be copied");
+    if (this.locked) throw new Error("links.json could not be read or copied, so it is not overwritten");
     const text = JSON.stringify(this.data, null, 2) + "\n";
     const dropped = this.dropped.splice(0);
     try {
