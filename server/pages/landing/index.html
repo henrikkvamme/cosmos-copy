@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TasteRef - ⌘C ⌘V that learns.</title>
+<title>TasteRef - Teach your agent your taste.</title>
 <meta name="description" content="Copy any image or video with Option+Shift+C and paste it into your agent. TasteRef saves each reference to a vault your agent reads through MCP.">
 <link rel="canonical" href="https://tasteref.henrikkvamme.no/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="TasteRef">
-<meta property="og:description" content="⌘C ⌘V that learns.">
+<meta property="og:description" content="Teach your agent your taste.">
 <meta property="og:url" content="https://tasteref.henrikkvamme.no/">
 <meta property="og:image" content="https://tasteref.henrikkvamme.no/assets/landing/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -30,17 +30,18 @@
       <a href="#how">How it works</a>
       <a href="#install">Install</a>
     </span>
-    <a class="nav-signin" href="/account">Sign in</a>
   </nav>
   <div class="hero-text">
-    <h1><span class="vh">Cmd+C, Cmd+V </span><span class="caps" aria-hidden="true"><kbd>⌘<b>C</b></kbd><kbd>⌘<b>V</b></kbd></span> that learns.</h1>
-    <p class="lede">Hover an image or video on any site and press Option+Shift+C. Paste the reference into your agent. TasteRef saves it to your vault automatically.</p>
-    <button class="keys" id="keys" type="button" aria-label="Play the Option+Shift+C copy demo">
-      <kbd>⌥</kbd><kbd>⇧</kbd><kbd>C</kbd>
-    </button>
+    <h1>Teach your agent <span>your taste.</span></h1>
+    <p class="sub">Copy what you like on the web. Your agent designs from it.</p>
     <div class="actions">
       <a class="pill primary" href="#install"><span>Install TasteRef</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
-      <a class="pill" href="#how"><span>How it works</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
+      <button class="keys" id="keys" type="button" aria-label="Play the Option+Shift+C copy demo">
+        <span class="keys-word" aria-hidden="true"><span>Copy</span><svg viewBox="0 0 20 20"><path d="m4 10 4 4 8-8"/></svg></span>
+        <kbd><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4.5h4.5l7 11H18m-5.5-11H18"/></svg></kbd>
+        <kbd><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 2.5 10H7v7h6v-7h4.5Z"/></svg></kbd>
+        <kbd><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.2 6a5.6 5.6 0 0 0-5-2.7C2.5 3.3 2.5 16.7 10.2 16.7a5.6 5.6 0 0 0 5-2.7"/></svg></kbd>
+      </button>
     </div>
   </div>
   <div class="layer fog"><i></i></div>
@@ -204,11 +205,5 @@
   </span>
 </footer>
 
-<div class="tray" id="tray" role="status" aria-hidden="true">
-  <span class="tray-label">Your picks</span>
-  <span class="tray-picks" id="tray-picks"></span>
-  <span class="tray-note">Demo on this page only. Nothing is saved.</span>
-  <button class="tray-reset" id="tray-reset" type="button">Reset</button>
-</div>
 </body>
 </html>

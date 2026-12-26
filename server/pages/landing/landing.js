@@ -180,15 +180,12 @@
   });
 
   // ---- The copy demo: Option+Shift+C on this page, a tap on a picture of the wall, or a click on the keycaps.
-  // The picture under the pointer gets the lime frame, else the hero does. The picture then flies into the tray,
-  // and the accent of the page moves toward the colour of the picks. This script copies and saves nothing. ----
+  // The picture under the pointer gets the lime frame, else the hero does. The accent of the page then
+  // moves toward the colour of the picks. This script copies and saves nothing. ----
   const keys = document.getElementById("keys");
   const [optionKey, shiftKey, cKey] = keys.querySelectorAll("kbd");
-  const tray = document.getElementById("tray");
-  const trayPicks = document.getElementById("tray-picks");
   const LIME = 70; // the hue of the accent and of the light in the hero, in degrees
-  const KEEP = 5; // the tray shows the last picks
-  const picks = []; // { x, y }: the hue of each pick as a point on the colour circle, null for a grey picture
+  const taste = { x: 0, y: 0 }; // the hues of the picks, added up as points on the colour circle
   let hovered = null;
   document.addEventListener("pointerover", (event) => {
     hovered = event.target instanceof Element ? event.target.closest(".wall figure, .ref") : null;
@@ -218,16 +215,14 @@
   }
 
   // Each pick counts two times the pick before it, so the page follows the visitor and older picks still pull a little.
-  function restyle() {
-    let x = 0;
-    let y = 0;
-    picks.forEach((pick, i) => {
-      if (!pick) return;
-      x += pick.x * 2 ** i;
-      y += pick.y * 2 ** i;
-    });
-    if (!x && !y) return root.classList.toggle("tasted", picks.length > 0);
-    const hue = Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
+  // A grey picture changes nothing.
+  function pick(source) {
+    if (source instanceof HTMLImageElement && (!source.complete || !source.naturalWidth)) return;
+    const point = hueOf(source);
+    if (!point) return;
+    taste.x = taste.x / 2 + point.x;
+    taste.y = taste.y / 2 + point.y;
+    const hue = Math.round(((Math.atan2(taste.y, taste.x) * 180) / Math.PI + 360) % 360);
     // The short way round the circle, so lime to orange does not pass through blue.
     const turn = ((hue - LIME + 540) % 360) - 180;
     root.style.setProperty("--pick", `hsl(${hue} 78% 56%)`);
@@ -235,89 +230,12 @@
     root.classList.add("tasted");
   }
 
-  // A small square copy of a picture: the middle of the picture fills it.
-  function tile(source, size) {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = size * 2;
-    const width = source.naturalWidth || source.width;
-    const height = source.naturalHeight || source.height;
-    const scale = Math.max(canvas.width / width, canvas.height / height);
-    canvas.getContext("2d").drawImage(source, (canvas.width - width * scale) / 2, (canvas.height - height * scale) / 2, width * scale, height * scale);
-    return canvas;
-  }
-
-  // source: the picture, an img or a canvas. from: the element that the picture flies from.
-  // A picture that is in the tray already is not added again: the tray shows the pick it has, and says so.
-  const trayNote = tray.querySelector(".tray-note");
-  const noteText = trayNote.textContent;
-  let noteTimer = 0;
-  function again(thumb) {
-    trayNote.textContent = "Already in your picks.";
-    clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => (trayNote.textContent = noteText), 1800);
-    thumb.classList.remove("again");
-    void thumb.offsetWidth; // start the pulse again on the next repeat
-    thumb.classList.add("again");
-  }
-
-  function pick(source, from) {
-    if (source instanceof HTMLImageElement && (!source.complete || !source.naturalWidth)) return;
-    // The small copy is the key: the same picture gives the same pixels, also from the toast of the extension.
-    const thumb = tile(source, 40);
-    const key = thumb.toDataURL();
-    const known = [...trayPicks.children].find((child) => child.dataset.key === key);
-    if (known) {
-      again(known);
-      if (!still && known.animate) fly(source, from, known);
-      return;
-    }
-    thumb.dataset.key = key;
-    picks.push(hueOf(source));
-    trayPicks.append(thumb);
-    while (trayPicks.children.length > KEEP) trayPicks.firstElementChild.remove();
-    tray.classList.add("in");
-    tray.setAttribute("aria-hidden", "false");
-    restyle();
-    if (still || !thumb.animate) return;
-    thumb.classList.add("coming");
-    fly(source, from, thumb, () => thumb.classList.remove("coming"));
-  }
-
-  // The picture flies from its place to a slot in the tray.
-  function fly(source, from, thumb, landed = () => {}) {
-    const start = from.getBoundingClientRect();
-    const end = thumb.getBoundingClientRect();
-    const flyer = tile(source, 40);
-    flyer.className = "flyer";
-    document.body.append(flyer);
-    const frames = [
-      { transform: `translate(${start.left}px, ${start.top}px) scale(${start.width / end.width}, ${start.height / end.height})` },
-      { transform: `translate(${end.left}px, ${end.top}px)` },
-    ];
-    const land = () => {
-      landed();
-      flyer.remove();
-    };
-    flyer.animate(frames, { duration: 750, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }).finished.then(land, land);
-  }
-
-  document.getElementById("tray-reset").addEventListener("click", () => {
-    picks.length = 0;
-    trayPicks.replaceChildren();
-    tray.classList.remove("in");
-    tray.setAttribute("aria-hidden", "true");
-    root.classList.remove("tasted");
-    root.style.removeProperty("--pick");
-    root.style.removeProperty("--turn");
-  });
-
   function demo(target) {
     target.classList.remove("snap");
     void target.offsetWidth; // start the animation again when the demo runs twice
     target.classList.add("snap");
     setTimeout(() => target.classList.remove("snap"), 1100);
-    if (target === hero) pick(hero.querySelector(".back img"), keys);
-    else pick(target.querySelector("img"), target);
+    pick(target.querySelector(target === hero ? ".back img" : "img"));
   }
   // A tap or a click on a picture of the wall picks it: a phone has no Option key.
   for (const figure of document.querySelectorAll(".wall figure")) {
@@ -364,7 +282,7 @@
     // The extension took the key event, so the pick starts here. Its toast holds a small picture of what it copied:
     // the pointer can be on another picture by now, so that small picture is the pick.
     const copied = node.querySelector("canvas, img");
-    if (copied) pick(copied, copied);
+    if (copied) pick(copied);
   }
   // The films of the hero and the closing are marked as a demo (data-tasteref="demo"): the extension does not copy
   // them, and sends this event so the page shows its demo in place of the copy.
