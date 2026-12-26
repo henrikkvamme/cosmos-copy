@@ -1,5 +1,7 @@
 # TasteRef v5 Local Install Copy
 
+> Copy for plan v5, which was replaced on 2026-12-26 by `plan-v6-extension-only.md`.
+
 Ready-to-paste user-facing copy for the local TasteRef install flow.
 
 ---
