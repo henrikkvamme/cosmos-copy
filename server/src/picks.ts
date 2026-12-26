@@ -5,7 +5,7 @@
 //   DATA_DIR/history/<owner>.json  the pick history of one user, newest task first
 //   DATA_DIR/history-images/<owner>/  the final screenshots of the style records
 //
-// The owner is the Cosmos user id of the linked account. Older data used the username: load()
+// The owner is the owner id of the account (store.ts). Older data used the Cosmos username: load()
 // moves it.
 //
 // A session id or board id is a bearer secret, like a device key: 32 random bytes in base64url.
@@ -217,7 +217,7 @@ export class PickStore {
   }
 
   /** `legacyOwners`: username in lower case to Cosmos user id, for data that was stored under the username. */
-  /** Returns true when all data of the legacy owners is under their user id now. */
+  /** Returns true when all data of the legacy owners is under their owner id now. */
   async load(log: Log, legacyOwners: Map<string, string> = new Map()): Promise<boolean> {
     let complete = await this.moveLegacyFiles(log, legacyOwners);
     let text: string;
@@ -493,6 +493,23 @@ export class PickStore {
     const kept = file.entries.filter((entry) => Date.parse(entry.at) >= cutoff).slice(0, MAX_HISTORY_TASKS);
     file.entries.splice(0, file.entries.length, ...kept);
     return file;
+  }
+
+  /** True when the owner has a history, a picker page or a canvas in memory. Call hasData() first: it reads the history. */
+  holds(owner: string): boolean {
+    const key = owner.toLowerCase();
+    return Boolean(this.histories.get(key)?.entries.length) || [...Object.values(this.data.sessions), ...Object.values(this.data.boards)].some((page) => page.owner.toLowerCase() === key);
+  }
+
+  /** The same, also for a history that is still on disk only. Throws when that file cannot be read: "unknown" must not count as "nothing". */
+  async hasData(owner: string): Promise<boolean> {
+    if (!this.histories.has(owner.toLowerCase())) {
+      await readFile(this.historyFile(owner), "utf8").then(JSON.parse, (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      await this.historyOf(owner);
+    }
+    return this.holds(owner);
   }
 
   /** A copy of the history, newest first. */

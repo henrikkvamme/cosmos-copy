@@ -2,8 +2,9 @@
 //
 // It starts a fake Cosmos and the built server with AUTH_TEST_LOGIN=1 (sign-in with email and
 // password, on loopback only) on a data directory in the old format (links.json version 1, pick
-// data under the username). It checks the move to version 2, the OAuth flow of an MCP client, the
-// link of a Cosmos account to a signed-in user, and what is deleted when.
+// data under the username). It checks the move to version 3, the OAuth flow of an MCP client, the
+// link of an old extension's Cosmos account to a signed-in user, and what is deleted when.
+// scripts/smoke-device.mjs has the flow of the new extension.
 
 import sharp from "sharp";
 import { spawn } from "node:child_process";
@@ -60,6 +61,7 @@ async function startServer() {
       COSMOS_GRAPHQL_URL: fake.url,
       TRUST_PROXY: "0",
       CONNECT_RATE_LIMIT: "200",
+      VAULT_MIN_FREE_GB: "0",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -199,11 +201,11 @@ try {
 
   await startServer();
 
-  // Version 1 to version 2.
+  // Version 1 to version 3.
   {
     const stored = await readStore();
     const account = stored.accounts[COSMOS_ID];
-    check("migration: links.json is version 2 and keyed by the Cosmos user id", stored.version === 2 && account?.username === "henrikkvamme" && !stored.accounts.henrikkvamme, Object.keys(stored.accounts));
+    check("migration: links.json is version 3, and the old account keeps the Cosmos user id as its owner id", stored.version === 3 && account?.owner === COSMOS_ID && account.cosmos?.id === COSMOS_ID && account.cosmos.username === "henrikkvamme" && !stored.accounts.henrikkvamme, Object.keys(stored.accounts));
     check("migration: the device and the token are kept, no user is linked", account?.devices.length === 1 && account.token?.exp === tokenExp && Array.isArray(account.users) && account.users.length === 0, account && { devices: account.devices.length, users: account.users });
     check("migration: the username map is gone after the move", stored.legacy === undefined, stored.legacy);
     check("migration: links.json keeps mode 600", ((await stat(join(dataDir, "links.json"))).mode & 0o777) === 0o600);
@@ -246,11 +248,11 @@ try {
     check("oauth: consent returns a code to the redirect URI with the issuer", ada.callback.origin + ada.callback.pathname === REDIRECT && ada.callback.searchParams.get("state") === "s1" && ada.callback.searchParams.get("iss") === `${base}/api/auth`, ada.callback.origin + ada.callback.pathname);
     check("oauth: the token endpoint gives an access token of 10 minutes and a refresh token", ada.tokenStatus === 200 && ada.tokens.expires_in === 600 && Boolean(ada.tokens.refresh_token), { status: ada.tokenStatus, expires: ada.tokens.expires_in });
     const init = await rpc(ada.tokens.access_token, INIT);
-    check("not linked: initialize works and the instructions say what to do", init.status === 200 && String(init.json.result?.instructions).includes("Connect account"), init.json);
+    check("no Cosmos: initialize works and the instructions do not ask for Cosmos", init.status === 200 && String(init.json.result?.instructions).includes("reference vault of the user") && !String(init.json.result?.instructions).includes("so the tools cannot work"), init.json);
     const list = await rpc(ada.tokens.access_token, { jsonrpc: "2.0", id: 3, method: "tools/list" });
-    check("not linked: the tool list is the full list", (list.json.result?.tools ?? []).some((tool) => tool.name === "note_references"), list.json);
+    check("no Cosmos: the tool list is the full list", (list.json.result?.tools ?? []).some((tool) => tool.name === "note_references"), list.json);
     const call = await rpc(ada.tokens.access_token, callTool("list_collections"));
-    check("not linked: a tool call returns the link guidance as an error", call.json.result?.isError === true && JSON.stringify(call.json).includes("Connect account"), call.json);
+    check("no Cosmos: a Cosmos tool says how to connect it", call.json.result?.isError === true && JSON.stringify(call.json).includes("Connect Cosmos"), call.json);
     const reused = await fetch(`${base}/api/auth/oauth2/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -306,7 +308,7 @@ try {
     check("vault page: no session cannot delete", (await anonymous.post("/account/api/vault/delete", { id: "t000000000000001" })).status === 401);
     const bob = await signInClient(`bob-${Date.now()}@example.com`);
     const none = await bob.page.get("/account/api/vault");
-    check("vault page: a person with no linked browser gets the not-linked state", none.status === 200 && none.json.linked === false && none.json.items.length === 0, none.json);
+    check("vault page: a new person has an empty vault with a limit", none.status === 200 && none.json.linked === true && none.json.items.length === 0 && none.json.usedBytes === 0 && none.json.limitBytes === 1024 ** 3, none.json);
 
     const ids = ["t000000000000001", "t000000000000002", "t000000000000003"];
     for (const [index, id] of ids.entries()) {
@@ -340,7 +342,7 @@ try {
   const eve = await signInClient(`eve-${Date.now()}@example.com`);
   {
     const call = await rpc(eve.tokens.access_token, callTool("list_collections"));
-    check("another person: not linked, no vault", call.json.result?.isError === true, call.json);
+    check("another person: no Cosmos, and none of the collections", call.json.result?.isError === true, call.json);
     const used = await eve.page.post("/account/api/connect", { ticket, confirm: true });
     check("another person: the used ticket gives nothing", used.status === 410, used);
     const revoke = await eve.page.post("/account/api/revoke", { clientId: ada.clientId });
@@ -428,13 +430,13 @@ try {
     const moved = new LinkStore(dir);
     await moved.load(quiet);
     const token = { token: "a.b.c", exp: Math.floor(Date.now() / 1000) + 86400 };
-    moved.link({ username: "first", userId: "1", token, deviceKey: "d".repeat(43), deviceName: "D" });
+    await moved.link({ username: "first", userId: "1", token, deviceKey: "d".repeat(43), deviceName: "D" });
     moved.unlink("d".repeat(43));
-    const relinked = moved.link({ username: "first", userId: "1", token, deviceKey: "d".repeat(43), deviceName: "D" });
+    const relinked = await moved.link({ username: "first", userId: "1", token, deviceKey: "d".repeat(43), deviceName: "D" });
     check("link: a device can link to an account that was just deleted", moved.account("1") === relinked.account && moved.authenticate("first", "d".repeat(43), quiet) === relinked.account);
 
     // Two confirms for one user, and the first write fails: the second link stays the only one.
-    moved.link({ username: "second", userId: "2", token, deviceKey: "e".repeat(43), deviceName: "E" });
+    await moved.link({ username: "second", userId: "2", token, deviceKey: "e".repeat(43), deviceName: "E" });
     await moved.save();
     const first = moved.startConnect("d".repeat(43)).ticket;
     const second = moved.startConnect("e".repeat(43)).ticket;
@@ -444,8 +446,8 @@ try {
     const results = await Promise.allSettled([moved.confirmConnect(first, "u1"), moved.confirmConnect(second, "u1")]);
     check(
       "connect: a failed write does not undo a later confirm",
-      results[0].status === "rejected" && results[1].status === "fulfilled" && moved.accountOfUser("u1")?.userId === "2" && moved.account("1").users.length === 0,
-      { results: results.map((r) => r.status), on: moved.accountOfUser("u1")?.userId },
+      results[0].status === "rejected" && results[1].status === "fulfilled" && moved.accountOfUser("u1")?.owner === "2" && moved.account("1").users.length === 0,
+      { results: results.map((r) => r.status), on: moved.accountOfUser("u1")?.owner },
     );
     await rm(dir, { recursive: true, force: true });
   }

@@ -38,7 +38,8 @@ import {
   resolveCollection,
   type SearchCursor,
   type VaultContext,
-  RENEW_HINT,
+  noCosmosNote,
+  personName,
 } from "./vault.js";
 
 /** How long one wait_for_picks call waits. PICK_WAIT_MS is for tests. */
@@ -221,7 +222,7 @@ function sessionIdFrom(value: string): string | undefined {
  * finds why the user liked or passed it.
  */
 export async function historyContext(ctx: DesignContext): Promise<(id: string) => string> {
-  const entries = ctx.userId ? await ctx.picks.history(ctx.userId).catch(() => []) : [];
+  const entries = await ctx.picks.history(ctx.owner).catch(() => []);
   const byId = new Map<string, string[]>();
   for (const entry of entries) {
     for (const item of [...entry.picked, ...entry.passed]) {
@@ -245,12 +246,12 @@ export async function historyContext(ctx: DesignContext): Promise<(id: string) =
 }
 
 export function registerDesignTools(server: McpServer, ctx: DesignContext, withToken: WithToken): void {
-  const mine = (owner: string) => owner === ctx.userId;
+  const mine = (owner: string) => owner === ctx.owner;
 
   /** A reference from another site, from the own vault. */
   async function ownById(id: string): Promise<Reference | undefined> {
-    const item = ctx.own && ctx.userId ? await ctx.own.get(ctx.userId, id).catch(() => undefined) : undefined;
-    return item ? ownReference(ctx.baseUrl, ctx.userId, item) : undefined;
+    const item = await ctx.own.get(ctx.owner, id).catch(() => undefined);
+    return item ? ownReference(ctx.baseUrl, ctx.owner, item) : undefined;
   }
   /** The page of a reference: on Cosmos, or on the vault page for a reference from another site. */
   const pageOf = (id: string) => (isOwnId(id) ? `${ctx.baseUrl}/vault#${id}` : `https://www.cosmos.so/e/${id}`);
@@ -270,7 +271,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
   /** Thumbnails the account showed in a picker lately: no request to Cosmos for those. */
   function knownTiles(): Map<string, Tile> {
     const known = new Map<string, Tile>();
-    for (const session of ctx.picks.sessionsOf(ctx.userId)) {
+    for (const session of ctx.picks.sessionsOf(ctx.owner)) {
       for (const tile of session.tiles) if (!known.has(tile.id)) known.set(tile.id, tile);
     }
     return known;
@@ -380,7 +381,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       const want = count ?? PER_SHEET;
 
       if (source === "history") {
-        const all = await ctx.picks.history(ctx.userId);
+        const all = await ctx.picks.history(ctx.owner);
         const projects = [...new Map(all.filter((e) => e.project).map((e) => [e.project!.toLowerCase(), e.project!])).values()];
         const entries = term ? all.filter((e) => e.project?.toLowerCase() === term) : all;
         const start = position?.o ?? 0;
@@ -412,7 +413,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
                 ...result.took.map((take) => `  took from [${take.id}]: ${take.what}`),
                 `  deviations: ${result.deviations}`,
               ],
-              image: await ctx.picks.readResultImage(ctx.userId, result.file),
+              image: await ctx.picks.readResultImage(ctx.owner, result.file),
             };
             return {
               title: `Task "${entry.task}" (${entry.at.slice(0, 10)})${entry.project ? `, project "${entry.project}"` : ""}: picked ${range(pickedNumbers)}, passed ${range(passedNumbers)}${hiddenPassed > 0 ? ` (${hiddenPassed} more passes not shown)` : ""}.`,
@@ -425,7 +426,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
         const end = start + shown.length;
         const nextCursor = end < entries.length ? encode({ s: "history", n: number, o: end, ...(term ? { q: queryKey(term) } : {}) } satisfies SheetCursor) : undefined;
         return sheetsResult(
-          `Pick history of @${ctx.username}${term ? `, project "${project!.trim()}"` : ""}: ${shown.length} of ${entries.length} tasks, newest first. One sheet per task.` +
+          `Pick history of ${personName(ctx)}${term ? `, project "${project!.trim()}"` : ""}: ${shown.length} of ${entries.length} tasks, newest first. One sheet per task.` +
             (projects.length && !term ? `\nProjects with a style record: ${projects.join(", ")}. Give project to see one.` : ""),
           groups,
           nextCursor,
@@ -464,17 +465,17 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       }
 
       // The references from other sites, in the whole vault only: a collection is a Cosmos collection.
-      const ownAll = collection || !ctx.own || !ctx.userId ? [] : await ctx.own.list(ctx.userId).catch(() => []);
+      const ownAll = collection ? [] : await ctx.own.list(ctx.owner).catch(() => []);
       const ownFound = (term ? ownAll.map((item) => ({ item, score: matchScore(item, term) })).filter((m) => m.score > 0).sort((a, b) => b.score - a.score).map((m) => m.item) : ownAll).map((item) =>
-        ownReference(ctx.baseUrl, ctx.userId, item),
+        ownReference(ctx.baseUrl, ctx.owner, item),
       );
-      if (!ctx.token() && !collection && ctx.own && ctx.userId) {
+      if (!ctx.token() && !collection) {
         // No Cosmos login: the sheet still shows what this server stores.
         const offset = position?.o ?? 0;
         const shown = ownFound.slice(offset, offset + want);
         const nextCursor = ownFound.length > offset + want ? encode({ s: "vault", n: first + shown.length, o: offset + shown.length, ...(term ? { q: queryKey(term) } : {}) } satisfies SheetCursor) : undefined;
         return referenceSheets(
-          `The references from other sites in the vault of @${ctx.username}${term ? ` for "${term}"` : ""}: ${first} to ${first + shown.length - 1}. Cosmos references are not in this result: the Cosmos link has no valid login token. ${RENEW_HINT}`,
+          `The references from other sites in the vault of ${personName(ctx)}${term ? ` for "${term}"` : ""}: ${first} to ${first + shown.length - 1}. ${noCosmosNote(ctx)}`.trim(),
           shown,
           first,
           nextCursor,
@@ -485,7 +486,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       return withToken("make the contact sheet", async (token, budget) => {
         const collections = await fetchCollections(ctx, token, budget);
         let chosen = collections;
-        let scope = `the vault of @${ctx.username}`;
+        let scope = `the vault of ${personName(ctx)}`;
         if (collection) {
           const { collection: found, error } = resolveCollection(collections, collection);
           if (!found) return errorResult(error!);
@@ -505,7 +506,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
           // The matches from other sites come first, on the first sheet only: the two sources do not share a cursor.
           // They take their places from the count, and leave one place or more for Cosmos.
           const ownShare = position ? [] : ownFound.slice(0, Math.min(PER_SHEET, want - 1));
-          const result = await pagedSearch({ query: term, limit: want - ownShare.length, cursor: searchCursor, userId: ctx.userId, token, keep });
+          const result = await pagedSearch({ query: term, limit: want - ownShare.length, cursor: searchCursor, userId: ctx.cosmos?.id, token, keep });
           const found = [...ownShare, ...result.references];
           const inner = result.nextCursor ? decode<SearchCursor>(result.nextCursor, () => true) : undefined;
           const nextCursor = inner
@@ -575,7 +576,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       const tiles = resolved.filter((tile): tile is Tile => tile !== undefined);
       const skipped = [...bad, ...ids.filter((id, index) => !resolved[index])];
       if (tiles.length === 0) return errorResult(`None of the candidates could be read from Cosmos (${skipped.join(", ")}). Use ids from contact_sheet.`);
-      const { id } = ctx.picks.createSession(ctx.userId, task.trim(), tiles);
+      const { id } = ctx.picks.createSession(ctx.owner, task.trim(), tiles);
       const failed = await saveOrFail();
       if (failed) return failed;
       const link = `${ctx.baseUrl}/p/${id}`;
@@ -750,7 +751,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
         }
         built.push({ name: variant.name.trim(), takes });
       }
-      const { id, uploadId } = ctx.picks.createBoard(ctx.userId, task.trim(), built);
+      const { id, uploadId } = ctx.picks.createBoard(ctx.owner, task.trim(), built);
       const failed = await saveOrFail();
       if (failed) return failed;
       const link = `${ctx.baseUrl}/v/${id}`;
@@ -803,7 +804,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
     async ({ canvas, variant, project, deviations, took = [] }) => {
       const id = /([A-Za-z0-9_-]{43})\/?$/.exec(canvas.trim().split(/[?#]/)[0]!)?.[1];
       const found = id ? ctx.picks.boardWithHash(id) : undefined;
-      if (!found || found.board.owner !== ctx.userId) {
+      if (!found || found.board.owner !== ctx.owner) {
         return errorResult("No canvas has this link. Canvases expire after 30 days. Call show_variants with the accepted design, then call note_result with the new link.");
       }
       const chosen = found.board.variants[variant - 1];
@@ -828,8 +829,8 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       }
       try {
         // The file is written first, and the history changes in one step after it. A file that no entry names is deleted later.
-        const file = await ctx.picks.writeResultImage(ctx.userId, image.data);
-        const { replaced, unused } = await ctx.picks.noteResult(ctx.userId, found.board.task, project.trim(), {
+        const file = await ctx.picks.writeResultImage(ctx.owner, image.data);
+        const { replaced, unused } = await ctx.picks.noteResult(ctx.owner, found.board.task, project.trim(), {
           at: new Date().toISOString(),
           board: found.hash,
           variant: chosen.name,
@@ -975,7 +976,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       // The thumbnail of a reference: from the history or a picker session, else from Cosmos.
       const known = knownTiles();
       const inHistory = new Map<string, HistoryItem>();
-      for (const entry of await ctx.picks.history(ctx.userId)) {
+      for (const entry of await ctx.picks.history(ctx.owner)) {
         for (const item of [...entry.picked, ...entry.passed]) if (!inHistory.has(item.id)) inHistory.set(item.id, item);
       }
       // "absent": Cosmos says that the id does not exist. "failed": Cosmos could not be asked.
@@ -1025,7 +1026,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
         return errorResult(`Nothing was recorded: Cosmos has no reference with the id ${missing.join(", ")}. Read the strip or the file name again.`);
       }
       try {
-        await ctx.picks.noteReferences(ctx.userId, task, { pasted: picks, used: usedItems, passed: passedItems, project });
+        await ctx.picks.noteReferences(ctx.owner, task, { pasted: picks, used: usedItems, passed: passedItems, project });
       } catch (error) {
         ctx.log({ level: "error", event: "history_write_failed", error: (error as Error).message });
         return errorResult("The server could not store this. Try again later.");
@@ -1076,7 +1077,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
     },
     async ({ task }) => {
       try {
-        const removed = await ctx.picks.clearHistory(ctx.userId, task);
+        const removed = await ctx.picks.clearHistory(ctx.owner, task);
         const text = task
           ? removed > 0
             ? `Deleted ${removed} history ${removed === 1 ? "entry" : "entries"} of the task "${task}".`
