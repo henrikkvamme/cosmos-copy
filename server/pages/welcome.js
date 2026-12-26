@@ -73,7 +73,11 @@ function install() {
       link.href = STORE_URL;
       view.append(link);
     } else {
-      view.append(el("p", "TasteRef is coming to the Chrome Web Store."));
+      // A page can't tell "not installed" from a version before 4, which takes no messages from us.
+      const link = el("a", "Sign in", "pill primary");
+      link.href = "/account";
+      view.append(el("p", "TasteRef is coming to the Chrome Web Store."), link,
+        el("p", "Already have it? Reload TasteRef on your browser’s extensions page.", "hint"));
     }
   });
 }
