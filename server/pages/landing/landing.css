@@ -68,8 +68,10 @@ button.keys:hover kbd { transform: translateY(-1px); }
 .hero, .closing { --sy: 0; --mx: 0; --my: 0; position: relative; overflow: hidden; background: #09090a; isolation: isolate; }
 .hero { display: flex; flex-direction: column; margin: 10px; min-height: min(1000px, calc(100svh - 20px)); border-radius: 28px; }
 .layer { position: absolute; pointer-events: none; will-change: transform; }
-.back { inset: 0; z-index: 0; -webkit-mask-image: linear-gradient(transparent 6%, #000 36%); mask-image: linear-gradient(transparent 6%, #000 36%); }
-.back img, .back video { position: absolute; left: -2%; bottom: -9%; width: 104%; max-width: none; height: 100%; object-fit: cover; object-position: 50% 100%; transform: translate3d(calc(var(--mx) * -9px), calc(var(--sy) * 0.3px + var(--my) * -6px), 0) scale(calc(1 + var(--sy) * 0.00012)); transition: filter 0.9s; }
+/* The top of the picture is black, darker than the panel, and its top edge is below the top of the panel. The picture and the
+   video can only lighten the panel colour (mix-blend-mode), so that edge does not show, also when it moves with the scroll. */
+.back { inset: 0; z-index: 0; background: #09090a; }
+.back img, .back video { position: absolute; left: -2%; bottom: -9%; width: 104%; max-width: none; height: 100%; object-fit: cover; object-position: 50% 100%; mix-blend-mode: lighten; transform: translate3d(calc(var(--mx) * -9px), calc(var(--sy) * 0.3px + var(--my) * -6px), 0) scale(calc(1 + var(--sy) * 0.00012)); transition: filter 0.9s; }
 .hero .back img, .hero .back video { bottom: -23%; }
 .back video { opacity: 0; transition: opacity 1.6s, filter 0.9s; }
 .back video.on { opacity: 1; }
