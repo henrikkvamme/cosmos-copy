@@ -186,7 +186,7 @@ export class Browser {
     });
   }
   /** Waits for a picture on the clipboard: { png, text, ms }. */
-  async clipboard(ms = 9000) {
+  async clipboard(ms = 20_000) {
     const start = Date.now();
     const targets = await until("a picture on the clipboard", async () => {
       const list = String(await this.x("xclip", "-selection", "clipboard", "-o", "-t", "TARGETS").catch(() => ""));

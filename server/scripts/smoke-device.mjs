@@ -177,7 +177,8 @@ await main(async () => {
       const media = await fetch(base + after.items[0].file, { headers: { range: "bytes=0-99" } });
       check("  and it plays from the vault", media.status === 206 && (await media.arrayBuffer()).byteLength === 100 && media.headers.get("content-type") === "video/mp4");
     } else console.log("skip the video copy: ffmpeg is not installed");
-    const left = await readdir(join(dataDir, "vault", ".tmp"));
+    // The compression jobs keep a file there while they run.
+    const left = await until(() => readdir(join(dataDir, "vault", ".tmp")), (files) => files.length === 0, 20_000);
     check("copy: no temporary file stays", left.length === 0, left);
   }
   {

@@ -3,7 +3,8 @@
 // page that forbids the clipboard to all its frames (Permissions-Policy: clipboard-write=()).
 import { dataUrl } from "./picture.js";
 
-const LIMIT_MS = 5000;
+// A large picture on a slow computer takes some seconds. A page that refuses answers at once.
+const LIMIT_MS = 15_000;
 const within = (promise, what) =>
   Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(`${what} took too long`), LIMIT_MS))]).catch((err) => String(err?.message ?? err));
 
@@ -82,7 +83,9 @@ export async function writeClipboard(tab, blob, text) {
   const run = (func, ...args) =>
     chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args }).then(([result]) => result?.result ?? "No answer from the page");
 
-  const page = await within(run(writeInPage, data, text), "The page");
+  // An http: page has no clipboard. Ask first: the picture is large, and sending it there takes time.
+  const able = await within(run(() => Boolean(navigator.clipboard)), "The page");
+  const page = able === true ? await within(run(writeInPage, data, text), "The page") : "The page has no clipboard";
   if (page === "ok") return "page";
 
   const token = crypto.randomUUID();

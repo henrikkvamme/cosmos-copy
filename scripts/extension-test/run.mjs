@@ -189,6 +189,34 @@ const groups = {
 
   async fallback(browser, server, test) {
     await signIn(browser);
+    await test("the browser refuses the page for a moment: one press is enough", async () => {
+      const page = await browser.open("https://plain.test/plain");
+      await browser.worker(`(() => {
+        const real = chrome.scripting.executeScript;
+        globalThis.refused = 0;
+        chrome.scripting.executeScript = (options) => {
+          if (!options.files || refused === 3) return real.call(chrome.scripting, options);
+          refused += 1;
+          return Promise.reject(new Error("Cannot access contents of the page. Extension manifest must request permission to access the respective host."));
+        };
+      })()`);
+      const { text } = await press(browser, page, "#one");
+      assert.equal(ownLabel(text), server.calls("/copy")[0].body.id);
+      assert.equal(await browser.worker("refused"), 3);
+      server.state.requests.length = 0; // The next test looks at its own copy.
+      page.close();
+    });
+    await test("a page that no extension can read: a mark on the icon", async () => {
+      const page = await browser.open("chrome://version");
+      await browser.hover(page, "body");
+      await browser.key("alt+shift+c");
+      const mark = `chrome.tabs.query({ active: true }).then(async ([{ id: tabId }]) => [await chrome.action.getBadgeText({ tabId }), await chrome.action.getTitle({ tabId })])`;
+      await until("the mark", async () => (await browser.worker(mark))[0] === "!");
+      assert.equal((await browser.worker(mark))[1], "TasteRef: This page does not allow a copy.");
+      await until("no mark", async () => (await browser.worker(mark))[0] === "");
+      assert.equal((await browser.worker(mark))[1], "TasteRef");
+      page.close();
+    });
     await test("a video: a still frame with a strip", async () => {
       const page = await browser.open("https://plain.test/video");
       const { picture, text } = await press(browser, page, "#video");

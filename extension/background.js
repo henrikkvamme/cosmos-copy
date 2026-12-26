@@ -53,18 +53,41 @@ async function askTab(tabId, message) {
     return await chrome.tabs.sendMessage(tabId, message);
   } catch {
     // No content script yet (another site, or the tab was open before install).
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+    await addContentScript(tabId);
     return chrome.tabs.sendMessage(tabId, message).catch(() => {
       throw new Error("TasteRef was updated. Reload the page to copy.");
     });
   }
 }
 
+// The shortcut gives the right to the page, but on a busy computer Chrome can still refuse it for a
+// moment: "Cannot access contents of the page". Without a second try, the press does nothing.
+const RETRY_MS = [50, 100, 200, 400, 800];
+async function addContentScript(tabId) {
+  for (const wait of [...RETRY_MS, 0]) {
+    try {
+      return await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+    } catch (err) {
+      const refused = /^Cannot access contents of/.test(err?.message);
+      if (!refused || !wait) throw new Error("This page does not allow a copy.", { cause: err });
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+}
+
+// An error on a page that has no toast, such as chrome://settings or the Web Store: a mark on the icon.
+const BADGE_MS = 6000;
+async function badge(tabId, title) {
+  const set = (text, title) => Promise.all([chrome.action.setBadgeText({ tabId, text }), chrome.action.setTitle({ tabId, title })]).catch(() => {});
+  await set("!", title);
+  setTimeout(() => set("", "TasteRef"), BADGE_MS);
+}
+
 // `copy` is the number that the content script gave the copy: its toast shows the picture of that
 // copy. `link` is { text, path } of a page on our server.
 function toast(tabId, text, { isError = false, copy, link } = {}) {
   const href = link && `${SERVER}${link.path}`;
-  chrome.tabs.sendMessage(tabId, { type: "cosmos-copy:toast", text, isError, copy, link: link && { text: link.text, href } }).catch(() => {});
+  chrome.tabs.sendMessage(tabId, { type: "cosmos-copy:toast", text, isError, copy, link: link && { text: link.text, href } }).catch(() => isError && badge(tabId, text));
 }
 const SIGN_IN = { text: "Sign in", path: "/welcome" };
 const OPEN_VAULT = { text: "Open vault", path: "/vault" };
