@@ -78,6 +78,8 @@ async function run(width, height) {
         covered: target && window.__probe ? __probe.covered("#view .pill, .sample, #view a").hidden : "0/9",
       };
     });
+    // The class came from the landing page once, and went away there.
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll(".vh")].every((node) => node.offsetWidth <= 1)), `${width} ${file}: text for a screen reader is visible`);
     assert.deepEqual(layout, { fits: true, clipped: [], covered: "0/9" }, `${width} ${file}: ${JSON.stringify(layout)}`);
     if (shots) await page.screenshot({ path: join(shots, `${width}-${file}.png`), animations: "disabled" });
     console.log("ok  ", width, file);
