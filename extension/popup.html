@@ -24,25 +24,33 @@
     <main class="tray" id="tray">
       <div class="grid" id="grid"></div>
       <div class="empty" id="empty" hidden>
-        <p class="lead">Nothing copied</p>
-        <p>Hover an image or video on Cosmos and press <kbd>C</kbd>. On other sites, press <kbd id="empty-shortcut">⌥⇧C</kbd>. Hold <kbd>⇧</kbd> with <kbd>C</kbd> to add to the clipboard.</p>
+        <p class="lead">Teach your agent your taste.</p>
+        <p>Hover an image or video and press <kbd id="empty-shortcut">⌥⇧C</kbd>. Press <kbd id="empty-add">⌥⇧A</kbd> to add one more to the same picture.</p>
       </div>
       <p class="foot" id="count"></p>
+      <div class="signed-out" hidden>
+        <p class="hint">Sign in to save your copies and to use them in your agent.</p>
+        <a class="pill dark sign-in" target="_blank" rel="noreferrer">Sign in</a>
+      </div>
     </main>
 
     <main class="settings" id="settings">
-      <label class="row">
-        <span>Save to</span>
-        <select id="collection" disabled><option>Loading…</option></select>
-      </label>
-      <form class="row new" id="new-form" hidden>
-        <input id="new-name" type="text" placeholder="New collection name" spellcheck="false" />
-        <button class="small" type="submit">Create</button>
-      </form>
-      <label class="row">
-        <span>Like on Cosmos</span>
-        <input id="like" type="checkbox" role="switch" />
-      </label>
+      <section class="account">
+        <div class="signed-out" hidden>
+          <p class="hint">Sign in to save your copies and to use them in your agent.</p>
+          <a class="pill dark sign-in" target="_blank" rel="noreferrer">Sign in</a>
+        </div>
+        <p class="email" id="email" hidden></p>
+        <div id="vault" hidden>
+          <div class="row"><span>Vault</span><span class="muted" id="usage"></span></div>
+          <progress id="meter" max="1" value="0" aria-label="Vault used"></progress>
+        </div>
+        <div class="links">
+          <a class="open" id="open-vault" target="_blank" rel="noreferrer">Vault</a>
+          <a class="open" id="open-account" target="_blank" rel="noreferrer">Account</a>
+          <a class="open" id="open-welcome" target="_blank" rel="noreferrer">Set up an agent</a>
+        </div>
+      </section>
       <label class="row">
         <span>Save to vault</span>
         <input id="save-other" type="checkbox" role="switch" />
@@ -51,17 +59,31 @@
         <span>Shortcut</span>
         <button class="shortcut" id="shortcut" title="Change the shortcut"></button>
       </div>
-      <a class="open" id="open" target="_blank" rel="noreferrer" hidden>Open collection on Cosmos</a>
-      <a class="open" id="open-vault" target="_blank" rel="noreferrer" hidden>Open vault</a>
 
-      <div class="agents">
-        <h2>Connect agents</h2>
-        <p class="hint" id="agents-hint">Paste the prompt into any agent. The agent can then search your collections and all of Cosmos, and save to your collections.</p>
-        <p class="hint renew" id="renew" hidden>The link to Cosmos has expired. <a href="https://www.cosmos.so" target="_blank" rel="noreferrer">Visit cosmos.so</a> to renew it.</p>
-        <button class="pill dark" id="copy-prompt" disabled>Copy setup prompt</button>
-        <button class="text-button" id="copy-key-prompt" hidden>Copy setup for a host with no browser</button>
-        <button class="text-button" id="unlink" hidden>Disconnect agents on this browser</button>
-      </div>
+      <section class="cosmos">
+        <h2>Cosmos</h2>
+        <div id="cosmos-off" hidden>
+          <p class="hint">On cosmos.so, copy with <kbd>C</kbd>. The copy is also liked and saved to a collection, and your agent can search your collections.</p>
+          <button class="pill" id="connect-cosmos">Connect Cosmos</button>
+        </div>
+        <div id="cosmos-on" hidden>
+          <label class="row">
+            <span>Save to</span>
+            <select id="collection" disabled><option>Loading…</option></select>
+          </label>
+          <form class="row new" id="new-form" hidden>
+            <input id="new-name" type="text" placeholder="New collection name" spellcheck="false" />
+            <button class="small" type="submit">Create</button>
+          </form>
+          <label class="row">
+            <span>Like on Cosmos</span>
+            <input id="like" type="checkbox" role="switch" />
+          </label>
+          <a class="open" id="open" target="_blank" rel="noreferrer" hidden>Open collection on Cosmos</a>
+          <p class="hint renew" id="renew" hidden>Your agents cannot read Cosmos now. <a href="https://www.cosmos.so" target="_blank" rel="noreferrer">Sign in to cosmos.so</a> to renew it.</p>
+        </div>
+      </section>
+      <button class="text-button" id="disconnect" hidden>Disconnect this browser</button>
       <p class="status" id="status"></p>
     </main>
     <script type="module" src="popup.js"></script>
