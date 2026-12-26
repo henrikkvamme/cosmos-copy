@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeToken, startFakeCosmos } from "./fake-cosmos.mjs";
+import { freePort } from "./lib.mjs";
 
 const SERVER_DIR = fileURLToPath(new URL("..", import.meta.url));
 const COSMOS_ID = "1711980257";
@@ -42,7 +43,7 @@ const exists = (path) => stat(path).then(() => true, () => false);
 
 const fake = await startFakeCosmos();
 const dataDir = await mkdtemp(join(tmpdir(), "cosmos-mcp-auth-"));
-const port = 4400 + Math.floor(Math.random() * 500);
+const port = await freePort();
 const base = `http://localhost:${port}`;
 let child;
 let output = "";

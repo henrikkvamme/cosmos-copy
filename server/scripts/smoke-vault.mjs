@@ -13,6 +13,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import sharp from "sharp";
 import { makeToken, startFakeCosmos } from "./fake-cosmos.mjs";
+import { freePort } from "./lib.mjs";
 
 const SERVER_DIR = fileURLToPath(new URL("..", import.meta.url));
 const OWNER = "1711980257";
@@ -32,7 +33,7 @@ function check(name, condition, detail) {
 
 const fake = await startFakeCosmos();
 const dataDir = await mkdtemp(join(tmpdir(), "tasteref-vault-"));
-const port = 4400 + Math.floor(Math.random() * 500);
+const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 let child;
 let output = "";
