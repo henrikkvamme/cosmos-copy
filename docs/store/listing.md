@@ -1,7 +1,7 @@
 # Chrome Web Store listing
 
 The text of the listing and of the privacy form. Keep it equal to what the extension does and to
-`/privacy`. The package comes from `node scripts/store-package.mjs`, the pictures are in this folder.
+`/privacy`. The item is `eledonkjkggoioohjinafjplenedpich`. The package comes from `node scripts/store-package.mjs`, the pictures are in this folder.
 
 ## Store listing
 
@@ -82,11 +82,13 @@ Free, public, all regions.
 
 ## Test instructions
 
+At most 500 characters.
+
 ```text
-No test account is needed: sign in with any Google account.
-1. After the install, the welcome page opens. Click "Sign in with Google without an agent" and sign in.
+No test account needed: sign in with any Google account.
+1. After install, the welcome page opens. Click "Sign in with Google without an agent" and sign in.
 2. Hover over the sample picture and press Alt+Shift+C (Option+Shift+C on macOS). A message says "Copied image".
 3. Paste into any app that takes pictures.
 4. Open https://tasteref.henrikkvamme.no/vault to see the saved reference.
-On another site, hover over any image and press the same shortcut. Connecting an AI agent and Cosmos is optional.
+On another site, hover over any image and use the same shortcut. Connecting an AI agent and Cosmos is optional.
 ```

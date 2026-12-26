@@ -51,11 +51,12 @@ async function run(width, height) {
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
   if (process.env.PROBE) await page.addInitScript({ path: process.env.PROBE });
-  await page.addInitScript(() => {
+  // Half of the sizes have the extension from the store, half the unpacked one.
+  await page.addInitScript(installed => {
     window.fake = JSON.parse(localStorage.fake || "null");
     window.chrome.runtime = {
       async sendMessage(id, message) {
-        if (!fake || id !== "gdkbjkepnfmnonhgfjmklmmnboiamdad") throw Error("Receiving end does not exist.");
+        if (!fake || id !== installed) throw Error("Receiving end does not exist.");
         if (message.type === "status") return { version: "4", ...fake, device: fake.connected ? fake.device : null };
         if (message.type !== "connect" || !/^once-\d+$/.test(message.code) || fake.fail) return { ok: false };
         fake.connected = true;
@@ -63,7 +64,7 @@ async function run(width, height) {
         return { ok: true, device: fake.device };
       },
     };
-  });
+  }, width < 1000 ? "eledonkjkggoioohjinafjplenedpich" : "gdkbjkepnfmnonhgfjmklmmnboiamdad");
   const state = async (name, file = name) => {
     await page.locator(`[data-state="${name}"]`).waitFor();
     await page.evaluate(async () => {
