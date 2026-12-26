@@ -1,12 +1,15 @@
 # cosmos-mcp
 
-A remote, stateless MCP server (Streamable HTTP) for Cosmos (cosmos.so). It has two endpoints:
+A remote, stateless MCP server (Streamable HTTP) for a personal vault of design references. A person
+signs in with Google and has a vault at once. The TasteRef browser extension fills it. A Cosmos
+(cosmos.so) account is optional. The endpoints:
 
+- **Vault** (`/mcp`): the vault of the signed-in person: the references that the extension saved, the
+  design flow, and with a connected Cosmos account also all its collections and saves.
 - **Public collection** (`/mcp/<username>/<slug>`): read-only, anonymous, no secret. It never uses
   a linked token.
-- **Vault** (`/mcp/<username>?key=<device key>`): all collections of a linked account, private ones
-  included, search across all of Cosmos, saves, and the design flow. The TasteRef browser
-  extension links the account: it relays the Cosmos login token to `POST /link`.
+- **Vault with a device key** (`/mcp/<username>?key=<device key>`): the same vault, for a host with no
+  browser. It needs a connected Cosmos account, because the address holds its username.
 - **Pages** (`/p/<id>`, `/v/<id>`): the picker and the variants canvas of the design flow. The id in
   the link is the secret.
 
@@ -24,8 +27,12 @@ A remote, stateless MCP server (Streamable HTTP) for Cosmos (cosmos.so). It has 
   `/account/api/*` are their JSON endpoints.
 - `POST /connect/start` `{deviceKey}`: the extension asks for a connect ticket. `POST /connect/state`
   `{deviceKey}` tells if a signed-in user is linked.
-- `POST /link` with `{token, deviceKey, deviceName}`: link a device. See "Linking".
-- `POST /unlink` with `{deviceKey}`: remove a device. Gives `{ok, removed}`.
+- `POST /account/api/device-code`: a one-time code for the extension. See "The extension".
+- `POST /account/api/request`, `/preallow`, `/allow` with `{oauth_query}`: the steps of the one-click
+  permission. See "One click for the sign-in and the permission".
+- `POST /device`, `GET /device`, `POST /copy`: the extension. See "The extension".
+- `POST /link` with `{token, deviceName}`: connect Cosmos. See "Cosmos".
+- `POST /unlink`: remove a browser. Its key ends at once. Gives `{ok, removed}`.
 - `GET /p/<id>`: the picker page. `GET`/`PUT /p/<id>/state` reads the session and saves
   `{picked, hidden}`. `POST /p/<id>/more` adds up to 12 similar elements ("More like these", at
   most 5 rounds). `POST /p/<id>/done` stores the picks, writes the history entry and wakes the
@@ -35,7 +42,12 @@ A remote, stateless MCP server (Streamable HTTP) for Cosmos (cosmos.so). It has 
 - `PUT /u/<upload id>/<n>`: upload the screenshot of variant n (PNG, JPEG or WebP, at most 15 MB),
   such as `curl -sS --fail -T shot.png <url>`. The upload id is a second secret, so the canvas link
   cannot upload. A new upload replaces the old one.
-- `POST /vault/upload` with raw file body and headers `x-device-key`, `x-username`, `x-meta` (base64url JSON `{id, kind, pageUrl, pageTitle, alt, sourceUrl}`): upload one copied file from the extension helper. Gives `{ok, id, existed}`. Accepts JPEG, PNG, WebP, GIF, and AVIF images up to 25 MB, and MP4, WebM, and MOV videos up to 50 MB. Limits each account to 5000 references and 5 GB. Returns `400`, `401`, `409` (id in use), `413`, `415`, `429`, `503` (busy), or `507` (vault full).
+- `POST /vault/upload` with the raw file as body and the headers `x-device-key` and `x-meta` (base64url
+  JSON `{id, kind, pageUrl, pageTitle, alt, sourceUrl}`): saves one file. Gives `{ok, id, existed}`. An
+  old extension also sends `x-username`, which must then match. Accepts JPEG, PNG, WebP, GIF and AVIF
+  images up to 25 MB, and MP4, WebM and MOV videos up to 50 MB. Errors: 400 `bad_request`, 401
+  `not_connected`, 409 `id_used`, 413 `too_large`, 415 `bad_file`, 429 `rate_limited`, 503 `busy`, 507
+  `vault_full` (the limit of this person) or `server_full` (the disk of the server).
 - `GET /vault/f/<owner>/<fileKey>`: return the stored file. The `<fileKey>` in the URL acts as the secret. Supports one byte range.
 - `GET /vault/t/<owner>/<fileKey>.jpg`: return the still image for the file. Pass `?w=` up to `640` for a smaller width.
 - `GET /vault`: show the saved references page for the signed-in user.
@@ -104,39 +116,77 @@ Vault, design flow (the server instructions give the agent the order):
   entry of the same task when it is younger than 7 days; otherwise it adds a new entry.
 - `clear_pick_history { task? }`: deletes the pick history of one task, or all of it.
 - `describe_references` with `{ references: [{ id, description, tags? }] }`: store a description and optional tags for references from other sites that have no description. The agent inspects the references first. The server calls no AI model. `search_references` matches words in the description, tags, page title, site, and alt text.
-- 
 
-When the token is missing, expired or refused, a vault tool that needs it gives the error
-"Visit cosmos.so in Brave to renew the link."
+Without a connected Cosmos account, the tools work on the saved references, and a tool that needs
+Cosmos says how to connect it. When the Cosmos token is missing, expired or refused, a tool that needs
+it says "Visit cosmos.so in Brave to renew the link."
 
-## Linking
+## The extension
 
-`POST /link` with JSON `{token, deviceKey, deviceName}`:
+The extension makes a random key once (32 to 128 characters of `A-Za-z0-9_-`) and sends it as
+`x-device-key` with each call. An error is `{error, code}`: `error` is a text for the person. The server
+sends no CORS headers, and it refuses each of these calls with 403 `wrong_origin` when the `Origin`
+header names a web page, our own pages too. So a page can only hand a code to the extension.
+
+- `POST /device {code, name}` connects the browser to the vault of the person who made the code, and
+  gives the same answer as `GET /device`. A page of ours gets the code from
+  `POST /account/api/device-code` with the session cookie, and `pages/extension.js` sends it to the
+  extension. A code is 32 random bytes, lasts 60 seconds, is kept in memory as a hash and connects one
+  browser. That browser may repeat the call while the code lasts. Errors: 410 `code_expired`, 409
+  `other_vault` (see "Two accounts that meet") or `too_many_devices` (20).
+- `GET /device` gives `{ok, email, cosmos, agents: [{name, lastSeen}], references, usedBytes,
+  limitBytes}`. `cosmos` is the username or null. `lastSeen` is null until the agent has made its first
+  MCP call. After a restart it can be up to an hour behind. 401 `not_connected` for a key with no person.
+- `POST /copy {id, kind, url, pageUrl, pageTitle, alt, save}` downloads `url`. It answers with the
+  original bytes of an image, or a JPEG still image of a video. `x-saved` is `1`, `existed`, `full` (the
+  vault is full), or `0` (`save` was false, or the server could not save it, such as on a low disk). 422
+  `fetch_failed` means that the extension must send the pixels itself.
+
+The download reaches only public addresses: http and https, ports 80 and 443, no user name in the URL,
+and not this server. The server resolves the name once, checks every address, and connects to the
+address that it checked. It checks each redirect in the same way (at most 3), and stops after 15 seconds
+or at the size limit. The type comes from the bytes, never from the header of the site.
+
+### Two accounts that meet
+
+A browser can already belong to an older account that was made with a Cosmos login alone. When its
+person signs in and connects it:
+
+| The older account | The vault of the person | Result |
+| --- | --- | --- |
+| has data, no person | empty | The person gets the older account: vault, history, browsers, Cosmos. |
+| empty, no person | any | The browser and the Cosmos account come to the vault of the person. |
+| has data, no person | has data | 409 `other_vault`. Nothing changes. |
+| has another person | any | Only the browser moves. Both keep their vaults. |
+
+`/link` with a connected key adds Cosmos to the vault of the person. More than one vault may use the same
+Cosmos account, and that never opens one vault to another.
+
+## Cosmos
+
+`POST /link` with JSON `{token, deviceName}` and the header `x-device-key`. The key must be connected,
+otherwise the answer is 401 `not_connected`. An old extension sends `deviceKey` in the body instead. It
+may open an account with the Cosmos login alone, as before.
 
 - `token`: the `csms_accessToken` cookie of www.cosmos.so (a JWT, valid 7 days).
-- `deviceKey`: a random key that the device makes once, 32 to 128 characters of `A-Z a-z 0-9 - _`
-  (for example 32 random bytes in base64url).
 - `deviceName`: such as "Brave on leela". At most 100 characters.
 
-The server calls `{ me { id username } }` on Cosmos with the token. Then it stores, per Cosmos user id,
-one token and a list of devices:
+The server calls `{ me { id username } }` on Cosmos with the token. An account holds one token and a list
+of browsers:
 
-- A new device key adds a device. It never replaces another device. A known key updates its name
-  and `lastSeen`. A device key belongs to one account.
+- A device key belongs to one account. A known key updates its name and `lastSeen`.
 - The token replaces the stored one only when its `exp` is later, so an old device cannot replace a
   newer token.
-- `POST /unlink` removes a device. With no devices and no linked user left, the account, its
-  token and its pick data are deleted.
+- `POST /unlink` removes a browser. With no browser and no person left, the account, its token, its vault
+  and its pick data are deleted. When the last browser of an account without a person moves to another
+  Cosmos login instead, an account with data stays, without its token.
 - An expired token is deleted when it is read. A token that Cosmos refuses is deleted too. The
   devices stay, and the next relay links again.
 
 Answers: 200 `{ok, username, userId, deviceName, deviceAdded, tokenUpdated, tokenExpiresAt, mcpPath}`,
-400 for a bad body or an expired token, 401 when Cosmos refuses the token, 403 when the username is
+400 for a bad body or an expired token, 401 `cosmos_refused` when Cosmos refuses the token, 403 when the username is
 not in `LINK_ALLOWED_USERS`, 409 at 20 devices, 429 over the rate limit, 502 when Cosmos cannot be
 reached, 503 when the data directory cannot be written.
-
-The extension calls `/link` from its background worker. It needs a host permission for this server.
-The server sends no CORS headers.
 
 ## Sign-in
 
@@ -149,22 +199,42 @@ A person signs in with Google (Better Auth). An MCP client gets access with OAut
 - An access token lasts 10 minutes and is checked without the database. A refresh token gets the
   next one. `/account` lists the clients, and "Remove" deletes the consent and the tokens of one
   client. Its last access token then works for at most 10 more minutes.
-- A sign-in is a Better Auth user. A Cosmos account is a different thing: it is keyed by the
-  Cosmos user id, and it holds the token, the devices and the linked users. The username is for
-  display and for the key route only, because Cosmos lets a person change it.
-- To link the two, the extension calls `POST /connect/start` with its device key and opens
+- A sign-in is a Better Auth user. An account of this server has an owner id, the persons, the browsers
+  and, when connected, the Cosmos account with its token. A new owner id is `p_` and 32 hex characters.
+  An account from before that keeps its id, which is its Cosmos user id.
+- An old extension has no codes. It calls `POST /connect/start` with its device key and opens
   `/connect#<ticket>`. The ticket is in the URL fragment, so no server and no log gets it. The
   page shows the Cosmos username and the Google email, and "Link" confirms. A ticket lasts 10
   minutes, works once, is kept in memory as a hash, and dies when its device is removed.
-- A user with no linked Cosmos account gets the full tool list. Each tool call returns an error
-  that tells the agent what the user must do.
-- A Cosmos account is deleted when it has no device and no linked user. Its token, pick sessions,
-  boards, screenshots, history and history images go with it. "Delete account" on `/account`
-  deletes the user, the sessions and the grants, and removes the user from the Cosmos account.
+- An account is deleted when it has no browser and no person. Its token, vault, pick sessions, boards,
+  screenshots, history and history images go with it. "Delete account" on `/account` deletes the user,
+  the sessions and the grants, and removes the person and the browsers that they connected.
 - The device key route (`/mcp/<username>?key=`) stays for a host with no browser.
 - `AUTH_TEST_LOGIN=1` turns on sign-in with email and password, and open client registration, for
   the smoke test. The server refuses to start with it in production mode or with a `PUBLIC_URL`
   that is not loopback, and it then listens on 127.0.0.1 only.
+
+### One click for the sign-in and the permission
+
+`/login` names the agent, its host and its redirect address, and has one button: "Continue with Google
+and allow <agent>". The click calls `/account/api/preallow`, and `/consent` uses it after the sign-in
+with `/account/api/allow`. In every case that does not fit, `/consent` shows Allow and Deny. The click
+counts only:
+
+- for the exact authorization request: a hash of all its parameters (client, redirect URI, scope,
+  resource, PKCE challenge, state and any other), after a check of the signature of Better Auth,
+- in the browser with the cookie (random, HttpOnly, SameSite=Lax, `__Host-` and Secure on https),
+- once, also when the use fails, and for 10 minutes. It is in memory only, so a restart ends it,
+- for a sign-in that is newer than the click.
+
+The three endpoints take a POST with JSON from our own origin only. The grant goes through the normal
+consent endpoint with all its checks.
+
+### Pages
+
+The table `PAGES` in `src/account.ts` lists the pages and `ASSETS` their files. A new page, such as
+`/welcome`, is one line in each. A page that loads `/assets/extension.js` connects the extension with
+`TasteRefExtension.connect(email)`. The ids of the extension are in that file, in one list.
 
 ## Security
 
@@ -173,7 +243,8 @@ A person signs in with Google (Better Auth). An MCP client gets access with OAut
   token expires (at most 7 days; the relay keeps renewing it).
 - Device keys are stored as SHA-256 hashes and compared in constant time. The MCP URL holds the key:
   anyone with the URL can read the vault and save to it. Unlink the device to stop that key.
-- The server never logs a token, a device key, a query string or the body of `/link` and `/unlink`.
+- The server never logs a token, a device key, a one-time code, a cookie, a query string, the address of
+  a copy or the body of a request.
 - Vault results are never cached. Only public data (public collections, public elements, images)
   is cached in memory.
 - `/link` and `/unlink`: 30 requests per IP in 15 minutes. Vault requests with a wrong key: 20 per
@@ -197,24 +268,53 @@ A person signs in with Google (Better Auth). An MCP client gets access with OAut
 | `DATA_DIR` | `/data` | Directory of `links.json`, `auth.db` and the pick data. It must be writable by the server user. |
 | `LINK_ALLOWED_USERS` | empty (all) | Comma-separated Cosmos usernames that may link, such as `henrikkvamme`. Leave it empty when anyone may sign up. |
 | `TRUST_PROXY` | on | The client IP is the last `X-Forwarded-For` entry (set by the Dokploy proxy). Set `0` when the server is reachable without a proxy. |
+| `VAULT_LIMIT_MB` | `1024` | Storage of one person, in MB. |
+| `VAULT_LIMIT_OVERRIDES` | empty | Other limits: `<owner id>=<MB>`, separated by commas. |
+| `VAULT_MIN_FREE_GB` | `20` | Nothing is saved while the disk of `DATA_DIR` has less free. `/copy` still answers with the picture. The log says `vault_disk_low` once. |
+| `VAULT_FFMPEG_THREADS` | `2` | Threads of the one video job. |
+| `FFMPEG_PATH` | `ffmpeg` | The ffmpeg program. The Docker image has it. |
+| `UPLOAD_RATE_LIMIT` | `300` | `/vault/upload` requests of one account in an hour. |
+| `COPY_RATE_LIMIT` | `300` | `/copy` requests of one browser in an hour. |
+| `COPY_IP_RATE_LIMIT` | `600` | `/copy` requests per IP in an hour. |
+| `DEVICE_RATE_LIMIT` | `1000` | `GET /device` requests per IP in 15 minutes. |
+| `DEVICE_CODE_RATE_LIMIT` | `200` | One-time codes of one person in 15 minutes. |
+| `ALLOW_RATE_LIMIT` | `120` | Requests to the one-click endpoints per IP in 15 minutes. |
 | `LINK_RATE_LIMIT` | `30` | `/link` and `/unlink` requests per IP in 15 minutes. |
 | `KEY_FAILURE_LIMIT` | `20` | Vault requests with a wrong key per IP in 15 minutes. |
 | `PUBLIC_URL` | from the request | The public origin: the base of picker and canvas links, and the OAuth issuer and resource. Sign-in needs it, such as `https://tasteref.henrikkvamme.no`. Without it, the server uses the `Host` header and, behind the proxy, `X-Forwarded-Proto`. |
 | `BETTER_AUTH_SECRET` | none | Secret of Better Auth (32 random bytes or more). Sign-in is off without it. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | The Google OAuth client. Its redirect URI is `PUBLIC_URL/api/auth/callback/google`. Sign-in is off without them, and `POST /mcp` answers 503. |
 | `USER_RATE_LIMIT` | `600` | MCP requests of one signed-in user in 15 minutes. |
-| `CONNECT_RATE_LIMIT` | `30` | `/connect/start`, `/connect/state` and connect requests per IP in 15 minutes. |
+| `CONNECT_RATE_LIMIT` | `30` | `POST /device`, `/connect/start`, `/connect/state` and connect requests per IP in 15 minutes. |
 | `PICK_WAIT_MS` | `50000` | How long one `wait_for_picks` call waits. Keep it under the 60-second tool timeout of agents. |
 | `PAGE_GUESS_LIMIT` | `30` | Unknown page or upload ids per IP in 15 minutes. |
 | `COSMOS_GRAPHQL_URL` | `https://api.cosmos.so/graphql` | For tests only: a fake Cosmos. |
+| `COPY_TEST_HOSTS`, `COPY_TEST_PORT` | empty | For tests only, and ignored without `AUTH_TEST_LOGIN=1`: names and a loopback port for `/copy`. |
 
 ## Storage
 
-`DATA_DIR/links.json` holds the linked accounts. The server writes it to a temporary file with mode
+`DATA_DIR/links.json` holds the accounts. The server writes it to a temporary file with mode
 600 and renames it, so a crash never leaves half a file. A file that cannot be read is moved aside
 as `links.json.broken-<time>`.
 
-`DATA_DIR/vault/<Cosmos user id>/` stores `index.json` (mode `600`), the uploaded files, and their still images. `ffmpeg` creates the still image for each video. Set `FFMPEG_PATH` to choose the binary (the Docker image installs `ffmpeg`). Deleting an account removes its directory. `UPLOAD_RATE_LIMIT` sets the maximum saves per account per hour (default `300`).
+`DATA_DIR/vault/<owner id>/` holds `items.json` (mode 600), the files in `media/` and their still images.
+Deleting an account removes its directory. An account holds at most 5000 references.
+
+The vault keeps a smaller copy, and the hash of the original, so the same file copied twice is found:
+
+- A picture becomes a WebP with a long edge of at most 2048 px and quality 80. An animation stays an
+  animation, and a transparent picture stays transparent. When the original is smaller, it stays.
+- A video becomes an H.264 MP4 with a long edge of at most 1280 px, at most 30 frames a second, CRF 28
+  and no sound. When the original is smaller, it stays.
+- The save of a video or an animation answers at once with the original stored. One job at a time then
+  replaces it, with low priority. A job that fails keeps the original. A restart takes open jobs up
+  again, and gives a job up after 3 starts that did not end.
+- Files from before this are not changed.
+
+`usedBytes` counts what is stored, still images not included. A picture must fit in the limit with its
+smaller copy. A video or an animation is accepted while the vault is not full, and its original counts
+until its job ends. So a person can be over the limit by one such file for a short time, and nothing else
+is saved before there is room.
 
 The design flow keeps its data in the same directory, written the same way:
 
@@ -222,13 +322,19 @@ The design flow keeps its data in the same directory, written the same way:
   days after its last change, a board 30 days after it was made. At most 20 sessions and 30 boards
   per user: a new one drops the oldest.
 - `boards/<board hash>/<n>.webp`: the uploaded screenshots.
-- `history/<Cosmos user id>.json`: the pick history, newest task first. Per task: the task, the time,
+- `history/<owner id>.json`: the pick history, newest task first. Per task: the task, the time,
   the picked elements and up to 300 passed ones. At most 100 tasks, each kept 12 months.
   `clear_pick_history` deletes it. Unlinking a device does not, while a device or a user is left.
 - `auth.db` (SQLite): the users, sessions, OAuth clients, grants and signing keys of Better Auth.
 
-A `links.json` of version 1 (keyed by username) is read and saved as version 2 at the start, and
-the history file and image folder of each account move from the username to the Cosmos user id.
+A `links.json` of version 1 or 2 is saved as version 3 at the start. Each account keeps its owner id (the
+Cosmos user id), browsers, persons, token, vault and history. In version 1 the key was the username, so
+the history file and image folder move to the owner id. Before the first write, the server copies the old
+file to `links.json.v<1|2>-copy` (mode 600). When it cannot make the copy, it does not touch the old file,
+and nothing can connect until the next start. The copy holds Cosmos tokens, so it is deleted after 30
+days. To go back to an older server, stop the server and put the copy back as `links.json`. What
+connected after the update is then gone from the list. No vault file is deleted by that, but an older
+server does not find the smaller copy of a video that was saved after the update (`<id>.small.mp4`).
 
 In Dokploy, mount a **named volume** at `/data` (Advanced, Volumes). A new named volume takes the
 owner of `/data` in the image (user `node`). A bind mount needs a host directory owned by uid 1000.
@@ -258,13 +364,24 @@ docker run --rm -p 3000:3000 -v cosmos-mcp-data:/data cosmos-mcp
 npm run smoke
 ```
 
-`scripts/smoke-auth.mjs` covers sign-in: the move from version 1, the OAuth flow of an MCP client
-with a test sign-in, the connect ticket, and what is deleted when.
+It runs the files in `scripts/`, three at a time, in about a minute. `node scripts/smoke-all.mjs
+smoke-device` runs one of them after a build. The video checks need `ffmpeg` and are skipped without it.
 
-`scripts/smoke.mjs` starts a fake Cosmos (`scripts/fake-cosmos.mjs`) and the built server with
-`COSMOS_GRAPHQL_URL` pointing at it. Requests with a token get mock data. Requests without a token
-go through the fake to the real Cosmos API, so the public endpoint, `search_cosmos` and
-`get_reference` are tested against the real API. It needs network access to cosmos.so.
+| File | Covers |
+| --- | --- |
+| `smoke` | The public endpoint, the Cosmos tools and the design flow. |
+| `smoke-auth` | The OAuth flow, an old extension's connect ticket, what is deleted when. |
+| `smoke-vault` | The saved references: upload, files, search, notes. |
+| `smoke-store` | The move from version 1 and 2, one-time codes, two accounts that meet, limits. |
+| `smoke-device` | `/device`, `/copy`, `/link`, `/unlink`, the vault without Cosmos, a full vault, a low disk, the log. |
+| `smoke-download` | The addresses that `/copy` may reach, DNS rebinding, redirects. |
+| `smoke-compress` | Smaller copies, video jobs, restarts, the limit with saves at the same time. |
+| `smoke-allow` | The one-click permission and each way to misuse it, `pages/extension.js`. |
+
+The tests start a fake Cosmos (`scripts/fake-cosmos.mjs`) and the built server with `COSMOS_GRAPHQL_URL`
+pointing at it. Requests with a token get mock data. Requests without a token go through the fake to the
+real Cosmos API, so the public endpoint, `search_cosmos` and `get_reference` are tested against the real
+API. That needs network access to cosmos.so.
 
 ## How it reads Cosmos
 
@@ -281,7 +398,7 @@ go through the fake to the real Cosmos API, so the public endpoint, `search_cosm
 - For an element that is not in the collection, `elementView` gives the data. If that fails, the
   server reads the JSON-LD block of `https://www.cosmos.so/e/<id>`.
 - Images come from `https://cdn.cosmos.so`.
-- The server fetches only `api.cosmos.so`, `www.cosmos.so` and `cdn.cosmos.so`.
+- For Cosmos, the server fetches only `api.cosmos.so`, `www.cosmos.so` and `cdn.cosmos.so`.
 - "More like these" uses `similarElementsV2(elementIds: [<id>])`, anonymously. It takes one id, so
   the server asks once per pick and takes the results round robin.
 - Memory caches (public data only): a collection for 60 seconds (the last good copy for one hour

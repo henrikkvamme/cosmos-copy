@@ -166,6 +166,7 @@ export async function authorize(page, base, clientId, change = {}) {
     resource: `${base}/mcp`,
     ...change,
   });
+  for (const [name, value] of Object.entries(change)) if (value === undefined) query.delete(name);
   const res = await page.get(`/api/auth/oauth2/authorize?${query}`);
   const url = new URL(res.location ?? "/none", base);
   return { path: url.pathname, query: url.search.slice(1), verifier, url };
