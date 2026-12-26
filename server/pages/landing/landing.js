@@ -183,7 +183,12 @@
   // The picture under the pointer gets the lime frame, else the hero does. The accent of the page then
   // moves toward the colour of the picks. This script copies and saves nothing. ----
   const keys = document.getElementById("keys");
-  const [optionKey, shiftKey, cKey] = keys.querySelectorAll("kbd");
+  // The keys show on the copy button and on the hint of the wall: a press moves both.
+  const [OPTION, SHIFT, C] = [0, 1, 2];
+  const shortcuts = [...document.querySelectorAll(".shortcut")].map((shortcut) => shortcut.querySelectorAll("kbd"));
+  function press(key, down) {
+    for (const caps of shortcuts) caps[key].classList.toggle("down", down);
+  }
   const LIME = 70; // the hue of the accent and of the light in the hero, in degrees
   const taste = { x: 0, y: 0 }; // the hues of the picks, added up as points on the colour circle
   let hovered = null;
@@ -230,11 +235,19 @@
     root.classList.add("tasted");
   }
 
+  // The frame closes in on the target. On the hero the picture also flashes, and fades back while the frame goes away.
+  const ends = new WeakMap(); // the end of the running demo of a target, so a second demo is not cut short by the first
   function demo(target) {
+    ends.get(target)?.forEach(clearTimeout);
     target.classList.remove("snap");
     void target.offsetWidth; // start the animation again when the demo runs twice
     target.classList.add("snap");
-    setTimeout(() => target.classList.remove("snap"), 1100);
+    const end = [setTimeout(() => target.classList.remove("snap"), 1100)];
+    if (target === hero) {
+      hero.classList.add("flash");
+      end.push(setTimeout(() => hero.classList.remove("flash"), 160));
+    }
+    ends.set(target, end);
     pick(target.querySelector(target === hero ? ".back img" : "img"));
   }
   // A tap or a click on a picture of the wall picks it: a phone has no Option key.
@@ -248,30 +261,30 @@
   }
 
   addEventListener("keydown", (event) => {
-    optionKey.classList.toggle("down", event.altKey);
-    shiftKey.classList.toggle("down", event.shiftKey);
+    press(OPTION, event.altKey);
+    press(SHIFT, event.shiftKey);
     // event.code, not event.key: with Option held, the C key types another character.
     if (event.code !== "KeyC" || !event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey || event.repeat) return;
-    cKey.classList.add("down");
+    press(C, true);
     demo(hovered ?? hero);
   });
   addEventListener("keyup", (event) => {
-    optionKey.classList.toggle("down", event.altKey);
-    shiftKey.classList.toggle("down", event.shiftKey);
-    if (event.code === "KeyC") cKey.classList.remove("down");
+    press(OPTION, event.altKey);
+    press(SHIFT, event.shiftKey);
+    if (event.code === "KeyC") press(C, false);
   });
   addEventListener("blur", () => {
-    for (const key of [optionKey, shiftKey, cKey]) key.classList.remove("down");
+    for (const key of [OPTION, SHIFT, C]) press(key, false);
   });
   // With the extension installed, the browser gives the shortcut to the extension and this page gets no key event.
   // The extension then adds its toast (#cosmos-copy-toast) to the page: that is the sign of a real copy.
   // The extension shows the frame itself, so the page presses the keys and adds the pick. A red toast is an error.
   let lastReal = 0;
   function pressAll() {
-    [optionKey, shiftKey, cKey].forEach((key) => {
-      key.classList.add("down");
-      setTimeout(() => key.classList.remove("down"), 420);
-    });
+    for (const key of [OPTION, SHIFT, C]) {
+      press(key, true);
+      setTimeout(() => press(key, false), 420);
+    }
   }
   function realCopy(node) {
     if (node.style.background.includes("180") || Date.now() - lastReal < 1500) return;
@@ -304,10 +317,10 @@
 
   // A click presses the three keys in turn.
   keys.addEventListener("click", () => {
-    [optionKey, shiftKey, cKey].forEach((key, index) => {
-      setTimeout(() => key.classList.add("down"), index * 110);
-      setTimeout(() => key.classList.remove("down"), 620);
-    });
+    for (const key of [OPTION, SHIFT, C]) {
+      setTimeout(() => press(key, true), key * 110);
+      setTimeout(() => press(key, false), 620);
+    }
     setTimeout(() => demo(hero), 240);
   });
 })();

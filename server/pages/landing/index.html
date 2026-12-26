@@ -20,6 +20,7 @@
 <script src="/assets/landing/landing.js" defer></script>
 </head>
 <body>
+<svg class="sprite" aria-hidden="true"><symbol id="key-option" viewBox="0 0 20 20"><path d="M2 4.5h4.5l7 11H18m-5.5-11H18"/></symbol><symbol id="key-shift" viewBox="0 0 20 20"><path d="M10 2.5 2.5 10H7v7h6v-7h4.5Z"/></symbol><symbol id="key-c" viewBox="0 0 20 20"><path d="M15.2 6a5.6 5.6 0 0 0-5-2.7C2.5 3.3 2.5 16.7 10.2 16.7a5.6 5.6 0 0 0 5-2.7"/></symbol></svg>
 
 <header class="hero" id="hero">
   <div class="layer back" data-tasteref="demo"><img src="/assets/landing/hero-ridge.webp" srcset="/assets/landing/hero-ridge.webp 1632w, /assets/landing/hero-ridge-2x.webp 2560w" sizes="100vw" width="1632" height="1216" alt="" fetchpriority="high"><video id="film" data-src="/assets/landing/hero-ridge.mp4" data-src-large="/assets/landing/hero-ridge-2x.mp4" width="1632" height="1216" muted loop playsinline preload="none" aria-hidden="true"></video></div>
@@ -36,11 +37,9 @@
     <p class="sub">Copy what you like on the web. Your agent designs from it.</p>
     <div class="actions">
       <a class="pill primary" href="#install"><span>Install TasteRef</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
-      <button class="keys" id="keys" type="button" aria-label="Play the Option+Shift+C copy demo">
+      <button class="shortcut" id="keys" type="button" aria-label="Play the Option+Shift+C copy demo">
         <span class="keys-word" aria-hidden="true"><span>Copy</span><svg viewBox="0 0 20 20"><path d="m4 10 4 4 8-8"/></svg></span>
-        <kbd><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4.5h4.5l7 11H18m-5.5-11H18"/></svg></kbd>
-        <kbd><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 2.5 10H7v7h6v-7h4.5Z"/></svg></kbd>
-        <kbd><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.2 6a5.6 5.6 0 0 0-5-2.7C2.5 3.3 2.5 16.7 10.2 16.7a5.6 5.6 0 0 0 5-2.7"/></svg></kbd>
+        <kbd><svg aria-hidden="true"><use href="#key-option"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-shift"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-c"/></svg></kbd>
       </button>
     </div>
   </div>
@@ -99,7 +98,7 @@
     <h2>Your agent learns your taste</h2>
     <p>TasteRef saves every copy to your vault automatically, alongside your saves from Cosmos. Connect your agent through MCP so it reads your vault before each task.</p>
   </div>
-  <p class="try" data-reveal><span class="by-key">Hover an image, then press <kbd>&#8997;</kbd><kbd>&#8679;</kbd><kbd>C</kbd></span><span class="by-touch">Tap an image to pick it</span></p>
+  <p class="try" data-reveal><span class="by-key shortcut"><span>Hover an image, then press</span><span class="vh">Option+Shift+C</span><kbd><svg aria-hidden="true"><use href="#key-option"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-shift"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-c"/></svg></kbd></span><span class="by-touch">Tap an image to pick it</span></p>
   <div class="wall">
     <div class="col" data-speed="0.05">
       <figure class="r32" role="button" tabindex="0" aria-label="Pick the concrete interior reference"><img src="/assets/landing/ref-interior.webp" alt="" loading="lazy"></figure>
