@@ -112,6 +112,8 @@ export async function createAuth(config: AuthConfig, log: Log): Promise<Auth> {
     database,
     socialProviders: { google: { clientId: config.googleClientId, clientSecret: config.googleClientSecret } },
     emailAndPassword: { enabled: config.testLogin },
+    // A sign-in that Google or the person stopped goes back to our page, which offers it again.
+    onAPIError: { errorURL: `${config.publicUrl}/login` },
     user: {
       deleteUser: {
         enabled: true,

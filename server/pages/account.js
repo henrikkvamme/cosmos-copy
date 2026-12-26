@@ -59,7 +59,20 @@
   }
 
   /** The signed query that Better Auth put on this page. It continues the OAuth flow after the step. */
-  const oauthQuery = new URLSearchParams(location.search).has("sig") ? location.search.slice(1) : undefined;
+  let oauthQuery = new URLSearchParams(location.search).has("sig") ? location.search.slice(1) : undefined;
+
+  /**
+   * After a sign-in that did not work, Google sends the person to /login?error=<code>. The page then
+   * shows the step from before again, with the request of the agent when there was one.
+   */
+  const LOGIN_KEY = "tasteref-login";
+  const failed = path === "/login" ? new URLSearchParams(location.search).get("error") : null;
+  if (failed) {
+    const before = sessionStorage.getItem(LOGIN_KEY) ?? "";
+    history.replaceState(null, "", `/login${before && `?${before}`}`);
+    oauthQuery = before || undefined;
+  }
+  const failure = () => failed && el("p", { class: "error", role: "alert" }, failed === "access_denied" ? "The Google sign-in was cancelled." : "The Google sign-in did not work. Try again.");
 
   /** The browser goes on to the page of the agent after the grant, so the extension gets this long to connect. */
   const EXTENSION_WAIT_MS = 2000;
@@ -68,6 +81,7 @@
   async function googleSignIn(callbackURL) {
     const { ok, data } = await api("/api/auth/sign-in/social", { provider: "google", callbackURL, ...(oauthQuery ? { oauth_query: oauthQuery } : {}) });
     if (!ok || !data.url) throw new Error("Could not start the Google sign-in. Try again.");
+    sessionStorage.setItem(LOGIN_KEY, oauthQuery ?? "");
     location.assign(data.url);
   }
 
@@ -103,6 +117,7 @@
             await googleSignIn("/account");
           }),
         ),
+        failure(),
         ...agentFacts(agent),
         foot(),
       );
@@ -111,6 +126,7 @@
       el("h1", {}, "Sign in"),
       el("p", {}, "Sign in to open your vault."),
       el("div", { class: "actions" }, button("Continue with Google", "primary wide", () => googleSignIn(sessionStorage.getItem(TICKET_KEY) ? "/connect" : "/account"))),
+      failure(),
       foot(),
     );
   }
@@ -284,8 +300,10 @@
         el("li", {}, "Your vault: a smaller copy of the pictures and videos you copy, with the page address and title, the image alt text and the time of the copy. To get the original, the server loads it from its address. Only you and the agents you connect can read your vault. Each file link uses a secret address. You can delete any reference in ", el("a", { href: "/vault" }, "your vault"), "."),
         el("li", {}, "The browsers you connected and the apps you allowed, with their access tokens and the time they were last used."),
       ),
-      el("p", {}, "The server does not sell or share this data. The request log holds paths, status codes and times, and no tokens."),
-      el("p", {}, "To remove everything: disconnect the browser in the extension, then delete your account on the ", el("a", { href: "/account" }, "account page"), "."),
+      el("p", {}, "TasteRef uses this data only to save your references and to give them to you and to the agents you connect. It is not sold, not used for ads or to train models, and not shared with anyone else. People do not read it, except when you ask for help, for security, or when the law requires it. The request log holds paths, status codes and times, and no tokens."),
+      el("p", {}, "The extension reads a page only when you press its shortcut there. After you connect Cosmos, it is also active on cosmos.so, for the C key and your Cosmos login. In a private window, or before you sign in, it sends nothing to the server."),
+      el("p", {}, "The use of information received from Google APIs adheres to the ", el("a", { href: "https://developer.chrome.com/docs/webstore/program-policies/limited-use" }, "Chrome Web Store User Data Policy"), ", including the Limited Use requirements."),
+      el("p", {}, "To remove everything: disconnect the browser in the extension, then delete your account on the ", el("a", { href: "/account" }, "account page"), ". Questions: ", el("a", { href: "https://github.com/henrikkvamme/cosmos-copy/issues" }, "open an issue"), "."),
     );
   }
 
