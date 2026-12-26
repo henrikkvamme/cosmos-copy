@@ -17,7 +17,7 @@ Set up TasteRef, my design references, as an MCP server. Run all commands yourse
 2. Check with "claude mcp list" or "codex mcp list" that tasteref is connected or signed in.
 3. Codex only: add this line to ~/.codex/AGENTS.md:
    Before you design a page or UI, call `contact_sheet` of the `tasteref` MCP server with source `history`. When an image has a strip that says "call note_references", call that tool first.
-4. If the tasteref tools are not in this session, say how to restart it and keep this chat (claude --continue, codex resume --last). End with this one line: Hover a picture, press Option+Shift+C, paste it here.
+4. Do not ask me to restart. Pictures paste into this chat now, and the tasteref tools load the next time you start. Until then, use a pasted picture as it is. End with this one line: Hover a picture, press Option+Shift+C, paste it here.
 ```
 
 ## Why it is like this
@@ -29,6 +29,6 @@ server with OAuth and a fake model.
 - `claude mcp login` stops with "this isn't an interactive terminal" in the shell of an agent. With
   `script` it opens the browser and waits. The macOS form of `script` is not tested.
 - A running session of Claude Code (headless and interactive) and of `codex exec` did not get the new
-  tools, so the prompt asks for a restart. `/mcp` in Claude Code says the same: "If you just added one,
-  restart Claude Code."
+  tools. The prompt does not ask for a restart: the first paste is a picture and needs no tools. The
+  tools are there in the next session.
 - Codex does not give the agent the instructions of the server, so it needs the line in step 3.
