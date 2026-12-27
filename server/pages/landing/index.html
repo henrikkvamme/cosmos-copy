@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TasteRef - Teach your agent your taste.</title>
-<meta name="description" content="Copy any image or video with Option+Shift+C and paste it into your agent. TasteRef saves each reference to a vault your agent reads through MCP.">
+<meta name="description" content="Copy any image or video with one shortcut and paste it into your agent. TasteRef saves each reference to a vault your agent reads through MCP.">
 <link rel="canonical" href="https://tasteref.henrikkvamme.no/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="TasteRef">
@@ -37,7 +37,7 @@
     <p class="sub">Copy what you like on the web. Your agent designs from it.</p>
     <div class="actions">
       <a class="pill primary" href="https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich"><span>Add to Chrome</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
-      <button class="shortcut" id="keys" type="button" aria-label="Play the Option+Shift+C copy demo">
+      <button class="shortcut" id="keys" type="button" aria-label="Play the copy demo">
         <span class="keys-word" aria-hidden="true"><span>Copy</span><svg viewBox="0 0 20 20"><path d="m4 10 4 4 8-8"/></svg></span>
         <kbd><svg aria-hidden="true"><use href="#key-option"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-shift"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-c"/></svg></kbd>
       </button>
@@ -57,7 +57,7 @@
   </div>
   <div class="how">
     <ol class="how-steps">
-      <li class="how-step on" data-step="1"><h3><span class="num">01</span>Copy with a shortcut</h3><p>Hover over an image or video on any site and press Option+Shift+C. TasteRef copies it with an ID strip and saves it to your vault.</p></li>
+      <li class="how-step on" data-step="1"><h3><span class="num">01</span>Copy with a shortcut</h3><p>Hover over an image or video on any site and press <span data-shortcut>Option+Shift+C</span>. TasteRef copies it with an ID strip and saves it to your vault.</p></li>
       <li class="how-step" data-step="2"><h3><span class="num">02</span>Paste into your agent</h3><p>Paste the reference into Claude Code, Codex, ChatGPT, or any agent chat that accepts images.</p></li>
       <li class="how-step" data-step="3"><h3><span class="num">03</span>Your agent designs</h3><p>The ID strip tells your agent which reference you pasted. Your agent reads the details from your vault through MCP and designs from it.</p></li>
       <li class="how-step" data-step="4"><h3><span class="num">04</span>Your agent remembers why</h3><p>Your agent records where and why it used the reference, what changed, and what you liked. It also records references you reject, with no input from you.</p></li>
@@ -98,7 +98,7 @@
     <h2>Your agent learns your taste</h2>
     <p>TasteRef saves every copy to your vault automatically, alongside your saves from Cosmos. Connect your agent through MCP so it reads your vault before each task.</p>
   </div>
-  <p class="try" data-reveal><span class="by-key shortcut"><span>Hover an image, then press</span><span class="vh">Option+Shift+C</span><kbd><svg aria-hidden="true"><use href="#key-option"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-shift"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-c"/></svg></kbd></span><span class="by-touch">Tap an image to pick it</span></p>
+  <p class="try" data-reveal><span class="by-key shortcut"><span>Hover an image, then press</span><span class="vh" data-shortcut>Option+Shift+C</span><kbd><svg aria-hidden="true"><use href="#key-option"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-shift"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-c"/></svg></kbd></span><span class="by-touch">Tap an image to pick it</span></p>
   <div class="wall">
     <div class="col" data-speed="0.05">
       <figure class="r32" role="button" tabindex="0" aria-label="Pick the concrete interior reference"><img src="/assets/landing/ref-interior.webp" alt="" loading="lazy"></figure>
@@ -160,7 +160,7 @@
     <ol class="plan">
       <li><div><h3>Add to Chrome</h3><p>Add the extension from the Chrome Web Store. A welcome page opens by itself.</p></div></li>
       <li><div><h3>Paste the setup into your agent</h3><p>Click Copy setup on the welcome page and paste it into Claude Code, Codex or another agent. Your agent opens the browser for one click with Google.</p></div></li>
-      <li><div><h3>Copy something you like</h3><p>Hover over any image, press Option+Shift+C, and paste it into your agent. On Windows and Linux, press Alt+Shift+C.</p></div></li>
+      <li><div><h3>Copy something you like</h3><p>Hover over any image, press Option+Shift+C, and paste it into your agent. On Windows and Linux, press Alt+C.</p></div></li>
     </ol>
   </div>
 </section>

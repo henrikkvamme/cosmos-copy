@@ -150,10 +150,17 @@
     }
   }
 
-  // ---- The copy demo: Option+Shift+C on this page, a tap on a picture of the wall, or a click on the keycaps.
+  // ---- The copy demo: the shortcut on this page (Option+Shift+C, or Alt+C on Windows and Linux), a tap on a picture of the wall, or a click on the keycaps.
   // The picture under the pointer gets the lime frame, else the hero does. The accent of the page then
   // moves toward the colour of the picks. This script copies and saves nothing. ----
   const keys = document.getElementById("keys");
+  // The same shortcuts as the extension (extension/manifest.json). Chrome uses Alt+Shift+C itself on Windows and Linux.
+  const pc = /Win|Linux|Chrom(e|ium) ?OS|CrOS/.test(navigator.userAgentData?.platform || navigator.platform) && !/Android/.test(navigator.userAgent);
+  if (pc) {
+    root.classList.add("pc");
+    for (const name of document.querySelectorAll("[data-shortcut]")) name.textContent = "Alt+C";
+    for (const caps of document.querySelectorAll(".shortcut, .keys")) caps.querySelector("kbd").textContent = "Alt";
+  }
   // The keys show on the copy button and on the hint of the wall: a press moves both.
   const [OPTION, SHIFT, C] = [0, 1, 2];
   const shortcuts = [...document.querySelectorAll(".shortcut")].map((shortcut) => shortcut.querySelectorAll("kbd"));
@@ -235,7 +242,7 @@
     press(OPTION, event.altKey);
     press(SHIFT, event.shiftKey);
     // event.code, not event.key: with Option held, the C key types another character.
-    if (event.code !== "KeyC" || !event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey || event.repeat) return;
+    if (event.code !== "KeyC" || !event.altKey || event.shiftKey === pc || event.metaKey || event.ctrlKey || event.repeat) return;
     press(C, true);
     demo(hovered ?? hero);
   });
@@ -286,7 +293,7 @@
   });
   extensionToast.observe(root, { childList: true });
 
-  // A click presses the three keys in turn.
+  // A click presses the keys in turn.
   keys.addEventListener("click", () => {
     for (const key of [OPTION, SHIFT, C]) {
       setTimeout(() => press(key, true), key * 110);

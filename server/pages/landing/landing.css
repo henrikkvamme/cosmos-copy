@@ -113,6 +113,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; width:
 .shortcut svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
 .shortcut kbd { width: 26px; height: 26px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); color: #dedee2; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.33); transition: transform 0.11s var(--out), box-shadow 0.11s, background-color 0.14s, color 0.14s; }
 .shortcut kbd.down, #keys:active kbd { transform: translateY(1px); background: #111113; color: #fff; box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.67), 0 1px rgba(255, 255, 255, 0.08); }
+/* Windows and Linux: the shortcut is Alt+C, so there is no Shift key, and the first key says Alt. */
+.pc .shortcut kbd:nth-last-of-type(2), .pc .keys kbd:nth-last-of-type(2) { display: none; }
+.pc .shortcut kbd:nth-last-of-type(3) { width: 36px; font-size: 13px; }
+.pc .keys.small kbd:nth-last-of-type(3) { width: 36px; }
 .sprite { display: none; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #keys { width: 168px; padding: 0; transition: filter 0.18s, box-shadow 0.18s; }
@@ -410,6 +414,7 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--surface2); color:
   .hero .pill { font-size: 14px; padding-left: 18px; gap: 8px; }
   #keys { width: 142px; font-size: 14px; }
   #keys kbd { width: 23px; height: 24px; }
+  .pc #keys kbd:nth-last-of-type(3) { width: 34px; }
   .keys-word { margin-inline: 2px 5px; }
 }
 @media (max-width: 600px) {
