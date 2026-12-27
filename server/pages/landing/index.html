@@ -36,7 +36,7 @@
     <h1>Teach your agent <span>your taste.</span></h1>
     <p class="sub">Copy what you like on the web. Your agent designs from it.</p>
     <div class="actions">
-      <a class="pill primary" href="#install"><span>Install TasteRef</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
+      <a class="pill primary" href="https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich"><span>Add to Chrome</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
       <button class="shortcut" id="keys" type="button" aria-label="Play the Option+Shift+C copy demo">
         <span class="keys-word" aria-hidden="true"><span>Copy</span><svg viewBox="0 0 20 20"><path d="m4 10 4 4 8-8"/></svg></span>
         <kbd><svg aria-hidden="true"><use href="#key-option"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-shift"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-c"/></svg></kbd>
@@ -149,37 +149,19 @@
 <section class="section" id="install">
   <div class="install" data-reveal>
     <div class="install-say">
-      <h2>Install TasteRef with your agent</h2>
-      <p>The Chrome Web Store version is not out yet. Copy this prompt and paste it into your coding agent to install TasteRef.</p>
+      <h2>Three steps to your first copy</h2>
+      <p>Add TasteRef to your browser, and give the setup to your agent. You only click and paste.</p>
       <div class="actions left">
-        <button class="pill primary" id="copy" type="button" data-done="Copied"><span id="copy-label">Copy prompt</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path class="copy-icon" d="M5.5 5.5h7v7h-7zM3.5 10.5v-7h7"/><path class="done-icon" d="M3.5 8.5l3 3 6-7"/></svg></button>
+        <a class="pill primary" href="https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich"><span>Add to Chrome</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
         <a class="pill" href="https://github.com/henrikkvamme/cosmos-copy"><span>View on GitHub</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
       </div>
-      <p class="need">You need macOS, a supported browser (Chrome, Brave or Ardia), Xcode Command Line Tools, and a coding agent with terminal access.</p>
+      <p class="need">Works in Chrome and other Chromium browsers. You sign in with Google. Cosmos is optional.</p>
     </div>
     <ol class="plan">
-      <li><span>Checks for Chrome, Brave or Ardia</span><b>Agent</b></li>
-      <li><span>Checks for Xcode Command Line Tools</span><b>Agent</b></li>
-      <li><span>Clones the repository to ~/.tasteref</span><b>Agent</b></li>
-      <li><span>Builds and registers the clipboard helper</span><b>Agent</b></li>
-      <li class="you"><span>Load the unpacked extension in Developer mode</span><b>You</b></li>
-      <li class="you"><span>Sign in with a free cosmos.so account</span><b>You</b></li>
-      <li class="you"><span>Click Connect account and paste the prompt</span><b>You</b></li>
-      <li class="you"><span>Press Option+Shift+C on an image and paste</span><b>You</b></li>
+      <li><div><h3>Add to Chrome</h3><p>Add the extension from the Chrome Web Store. A welcome page opens by itself.</p></div></li>
+      <li><div><h3>Paste the setup into your agent</h3><p>Click Copy setup on the welcome page and paste it into Claude Code, Codex or another agent. Your agent opens the browser for one click with Google.</p></div></li>
+      <li><div><h3>Copy something you like</h3><p>Hover over any image, press Option+Shift+C, and paste it into your agent. On Windows and Linux, press Alt+Shift+C.</p></div></li>
     </ol>
-    <details class="full">
-      <summary>View full prompt</summary>
-      <pre id="prompt" tabindex="0">Install TasteRef for me on this Mac. Do what you can yourself. Ask me only when needed, tell me what to click, and confirm each step before the next.
-
-1. Check Chrome, Brave, and Ardia. Use my preferred browser if known, or ask if multiple are installed.
-2. Check swiftc. If missing, run xcode-select --install and wait for me.
-3. Clone https://github.com/henrikkvamme/cosmos-copy to ~/.tasteref. Keep it there for the extension and clipboard helper.
-4. Run ./install.sh in ~/.tasteref to build and register the helper.
-5. Load ~/.tasteref/extension unpacked (ID gdkbjkepnfmnonhgfjmklmmnboiamdad). Do this only if you control the browser or screen. Otherwise give me the path: open chrome://extensions or brave://extensions (Ardia: Settings, "Show advanced settings", Extensions), turn on Developer mode, click "Load unpacked", select the folder.
-6. Have me sign in at cosmos.so (free account) in that browser.
-7. Have me open the TasteRef popup, click the gear, click "Connect account", sign in with Google, click "Copy setup prompt", and paste it here for MCP. Never print, log, or share its private key.
-8. Have me hover an image, press Option+Shift+C, and paste it here.</pre>
-    </details>
   </div>
 </section>
 
@@ -188,8 +170,8 @@
   <div class="layer wisps"><i></i></div>
   <div class="layer lift"></div>
   <h2 data-reveal>Start building your vault</h2>
-  <p data-reveal>Copy the install prompt and let your coding agent set up TasteRef.</p>
-  <div data-reveal><a class="pill primary" href="#install"><span>Install TasteRef</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a></div>
+  <p data-reveal>Add TasteRef to your browser and copy the first thing you like.</p>
+  <div data-reveal><a class="pill primary" href="https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich"><span>Add to Chrome</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a></div>
 </section>
 
 </main>
@@ -200,7 +182,6 @@
   <span class="foot-links">
     <a href="/privacy">What we store</a>
     <a href="https://github.com/henrikkvamme/cosmos-copy">GitHub</a>
-    <a href="/account">Sign in</a>
   </span>
 </footer>
 

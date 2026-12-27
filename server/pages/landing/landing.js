@@ -150,35 +150,6 @@
     }
   }
 
-  // ---- The install prompt: the button copies it. A page without https has no clipboard API, so the
-  // old way is the fallback: select the text and run the copy command. ----
-  const copyButton = document.getElementById("copy");
-  const copyLabel = document.getElementById("copy-label");
-  const prompt = document.getElementById("prompt");
-  const copyText = copyLabel.textContent;
-  let copyTimer = 0;
-  copyButton.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(prompt.textContent);
-    } catch {
-      prompt.closest("details").open = true; // hidden text cannot be selected
-      const range = document.createRange();
-      range.selectNodeContents(prompt);
-      const selection = getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      if (!document.execCommand("copy")) return; // the text stays selected, so Cmd+C works
-      selection.removeAllRanges();
-    }
-    copyButton.classList.add("done");
-    copyLabel.textContent = copyButton.dataset.done;
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      copyButton.classList.remove("done");
-      copyLabel.textContent = copyText;
-    }, 2000);
-  });
-
   // ---- The copy demo: Option+Shift+C on this page, a tap on a picture of the wall, or a click on the keycaps.
   // The picture under the pointer gets the lime frame, else the hero does. The accent of the page then
   // moves toward the colour of the picks. This script copies and saves nothing. ----

@@ -349,7 +349,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; width:
 .free-notes { grid-column: 8 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
 .free-notes p { margin-top: 6px; color: var(--muted); font-size: 15px; }
 
-/* ---- Install: one prompt to copy. The agent of the visitor does the install. ---- */
+/* ---- Install: the store, the setup for the agent, the first copy. The setup prompt itself is on /welcome. ---- */
 .install { display: grid; grid-template-columns: repeat(12, 1fr); column-gap: 32px; align-items: start; padding-top: 40px; border-top: 1px solid var(--border); }
 .install-say { grid-column: 1 / span 5; }
 .install-say h2 { font-size: clamp(32px, 4.2vw, 56px); }
@@ -357,23 +357,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; width:
 .install-say .actions { margin-top: 32px; }
 .install-say .need { margin-top: 32px; font-size: 15px; }
 .plan { grid-column: 7 / -1; counter-reset: step; }
-.plan li { counter-increment: step; display: grid; grid-template-columns: 3ch 1fr auto; align-items: baseline; gap: 16px; padding: 15px 0; border-top: 1px solid var(--border); color: var(--muted); }
+.plan li { counter-increment: step; display: grid; grid-template-columns: 3ch 1fr; align-items: baseline; gap: 16px; padding: 24px 0; border-top: 1px solid var(--border); }
 .plan li:first-child { padding-top: 0; border-top: 0; }
-.plan li::before { content: counter(step, decimal-leading-zero); font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.plan li.you span { color: var(--text); }
-.plan b { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.plan li.you b { color: var(--accent); }
-.full { grid-column: 1 / -1; margin-top: 48px; border-top: 1px solid var(--border); }
-.full summary { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; color: var(--muted); font-size: 15px; cursor: pointer; list-style: none; transition: color 0.25s; }
-.full summary::-webkit-details-marker { display: none; }
-.full summary::after { content: "+"; font: 20px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.full[open] summary::after { content: "-"; }
-.full summary:hover { color: var(--text); }
-.full pre { margin: 0; padding: 8px 0 24px; max-width: 860px; color: #c9c9ce; font: 13.5px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-#copy .arrow { padding: 8px; }
-#copy:hover .arrow { transform: scale(1.08); }
-#copy .done-icon, #copy.done .copy-icon { display: none; }
-#copy.done .done-icon { display: inline; }
+.plan li::before { content: counter(step, decimal-leading-zero); color: var(--muted); font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.plan p { margin-top: 6px; color: var(--muted); text-wrap: pretty; }
 code { padding: 2px 6px; border-radius: 6px; background: var(--surface2); color: var(--text); font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .section > .actions { margin-top: 28px; }
 
@@ -404,7 +391,9 @@ code { padding: 2px 6px; border-radius: 6px; background: var(--surface2); color:
   .scene { max-width: min(480px, calc(44vh / 0.9)); margin: 0 auto; }
   .how-step { justify-content: flex-start; min-height: 34vh; width: 100%; max-width: 480px; margin: 0 auto; padding-top: 28px; }
   .points { grid-template-columns: 1fr; }
-  .zero, .bill, .free-say, .free-notes, .install-say, .plan { grid-column: 1 / -1; }
+  .zero, .bill, .free-say, .free-notes { grid-column: 1 / -1; }
+  .install { grid-template-columns: minmax(0, 1fr); }
+  .install-say, .plan { grid-column: 1; }
   .plan { margin-top: 40px; }
   .zero { padding-bottom: 28px; }
   .wall { grid-template-columns: repeat(3, 1fr); }
