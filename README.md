@@ -15,7 +15,6 @@ from your choices and shows variants on a canvas page. Cosmos (cosmos.so) is an 
 | Part | Path | What it does |
 | --- | --- | --- |
 | Extension | `extension/` | Extension for Chrome, Brave or Ardia. It copies the image or video under the cursor to the clipboard, with an ID strip, and saves it to the vault. |
-| Native helper | `host/`, `install.sh` | The macOS helper of version 3. Version 4 does not use it. It goes away when version 4 is in the Chrome Web Store. |
 | MCP server | `server/` | MCP server over streamable HTTP, hosted at `https://tasteref.henrikkvamme.no`. The vault at `/mcp/<username>?key=<device key>` reads all your collections, searches all of Cosmos, saves references and runs the design flow (picker, contact sheets, canvas). A public collection is also open without login at `/mcp/<username>/<collection-slug>`. |
 
 ## Install the extension
