@@ -20,11 +20,15 @@ from your choices and shows variants on a canvas page. Cosmos (cosmos.so) is an 
 
 ## Install the extension
 
-1. Open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and select `extension/`.
-   In Ardia, open Settings, turn on "Show advanced settings", open Extensions and use "Load unpacked extension".
-   The extension ID is fixed (`gdkbjkepnfmnonhgfjmklmmnboiamdad`), because `manifest.json` has a `key`.
+1. Add [TasteRef](https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich)
+   from the Chrome Web Store.
 2. The welcome page opens. Sign in there, or set up your agent: its login also connects the extension.
 3. To change a shortcut, open `chrome://extensions/shortcuts`.
+
+To run your own copy of the code, open `chrome://extensions`, turn on Developer mode, click "Load
+unpacked" and select `extension/`. In Ardia, open Settings, turn on "Show advanced settings", open
+Extensions and use "Load unpacked extension". Its ID is always `gdkbjkepnfmnonhgfjmklmmnboiamdad`, because
+`manifest.json` has a `key`. Turn off the version from the store first, or both answer the shortcut.
 
 ## Use it
 

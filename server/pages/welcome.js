@@ -1,6 +1,6 @@
 import prompt from "./setup-prompt.js";
 
-const STORE_URL = "";
+const STORE_URL = "https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich";
 // From the Chrome Web Store, and loaded unpacked. Keep equal to extension.js.
 const EXTENSION_IDS = ["eledonkjkggoioohjinafjplenedpich", "gdkbjkepnfmnonhgfjmklmmnboiamdad"];
 const product = document.querySelector("h1").textContent;
@@ -69,17 +69,9 @@ function install() {
   }
   show("install", () => {
     view.append(el("h1", product));
-    if (STORE_URL) {
-      const link = el("a", "Add to Chrome", "pill primary");
-      link.href = STORE_URL;
-      view.append(link);
-    } else {
-      // A page can't tell "not installed" from a version before 4, which takes no messages from us.
-      const link = el("a", "Sign in", "pill primary");
-      link.href = "/account";
-      view.append(el("p", "TasteRef is coming to the Chrome Web Store."), link,
-        el("p", "Already have it? Reload TasteRef on your browser’s extensions page.", "hint"));
-    }
+    const link = el("a", "Add to Chrome", "pill primary");
+    link.href = STORE_URL;
+    view.append(link);
   });
 }
 

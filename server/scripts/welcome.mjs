@@ -95,16 +95,7 @@ async function run(width, height) {
   const response = await page.goto(url);
   assert.match(response.headers()["content-security-policy"], /default-src 'none'.*script-src 'self'.*style-src 'self'.*connect-src 'self'/);
   await state("install");
-  if (width === 1280) {
-    await page.route("**/assets/welcome.js", async route => {
-      const response = await route.fetch();
-      const body = (await response.text()).replace('const STORE_URL = "";', 'const STORE_URL = "https://example.org/store";');
-      await route.fulfill({ response, body });
-    }, { times: 1 });
-    await page.reload();
-    await state("install", "store");
-    assert.equal(await page.getByText("Add to Chrome").getAttribute("href"), "https://example.org/store");
-  }
+  assert.match(await page.getByText("Add to Chrome").getAttribute("href"), /^https:\/\/chromewebstore\.google\.com\/detail\/tasteref\/eledonkjkggoioohjinafjplenedpich$/);
   const device = { agents: [{ name: "Codex" }], usedBytes: 2400000, limitBytes: 1024 ** 3 };
   await change({ device, connected: false, lastCopyAt: null, shortcut: "Alt+Shift+C" });
   await state("setup");
