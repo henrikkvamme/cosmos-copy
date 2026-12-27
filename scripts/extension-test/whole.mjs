@@ -94,7 +94,7 @@ try {
 
   const welcome = await chrome.attach((t) => t.type === "page" && t.url === `${SITE}/welcome`);
   ok("the install opens /welcome");
-  await chrome.setShortcuts();
+  await chrome.prepare();
   await welcome.send("Page.bringToFront");
   await state(welcome, "setup");
   await sleep(500);
@@ -126,7 +126,7 @@ try {
   const copy = async (page, selector) => {
     await chrome.clearClipboard();
     await chrome.hover(page, selector);
-    await chrome.key("alt+shift+c");
+    await chrome.key("alt+c");
     const { png, text } = await chrome.clipboard();
     assert.match(text, /^tasteref t\d{15}-\d\d · call note_references$/);
     return { id: /t\d{15}/.exec(text)[0], label: text, width: png.readUInt32BE(16) };

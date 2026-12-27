@@ -133,21 +133,19 @@ export class Browser {
     return page;
   }
 
-  /** The suggested shortcuts are not set for an unpacked extension: this is what chrome://extensions/shortcuts does. */
-  async setShortcuts(incognito = false) {
+  /** Checks that the browser gave the extension its own shortcuts: Chrome silently refuses the keys that it uses itself. */
+  async prepare({ incognito = false, old = false } = {}) {
     const page = await this.open("chrome://extensions/shortcuts");
     // Without it, an unpacked extension is off after a restart of the extension or the browser.
     await page.run("chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })");
-    // This one restarts the extension, so it goes before the shortcuts.
+    // This one restarts the extension, so it goes before the check.
     if (incognito) {
       await page.run(`chrome.developerPrivate.updateExtensionConfiguration({ extensionId: "${EXTENSION_ID}", incognitoAccess: true })`);
       await until("the extension is on", () => page.run(`chrome.developerPrivate.getExtensionInfo("${EXTENSION_ID}").then((i) => i.state === "ENABLED")`));
     }
-    await page.run(`(async () => {
-      const id = "${EXTENSION_ID}";
-      await chrome.developerPrivate.updateExtensionCommand({ extensionId: id, commandName: "copy-reference", keybinding: "Alt+Shift+C" });
-      await chrome.developerPrivate.updateExtensionCommand({ extensionId: id, commandName: "add-reference", keybinding: "Alt+Shift+A" });
-    })()`);
+    const keys = await page.run(`chrome.developerPrivate.getExtensionInfo("${EXTENSION_ID}").then((i) => i.commands.map((c) => c.name + " " + c.keybinding).sort().join())`);
+    // Version 3.7 suggested keys of Chrome, so it has none on Linux.
+    if (!old && keys !== "_execute_action ,add-reference Alt+A,copy-reference Alt+C") throw new Error(`The shortcuts are not set: ${keys}`);
     page.close();
   }
 

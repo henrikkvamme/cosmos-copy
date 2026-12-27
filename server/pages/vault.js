@@ -86,7 +86,7 @@
   }
 
   function empty() {
-    say("No references yet", "Hover an image or video on any site and press ⌥⇧C. TasteRef copies it and saves it here.");
+    say("No references yet", `Hover an image or video on any site and press ${/Mac/.test(navigator.userAgent) ? "⌥⇧C" : "Alt+C"}. TasteRef copies it and saves it here.`);
   }
 
   function skeletons(n) {

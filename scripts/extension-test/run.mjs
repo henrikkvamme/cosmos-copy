@@ -96,7 +96,7 @@ const toastText = (page) => page.run(`document.getElementById("cosmos-copy-toast
 const toastLink = (page) => page.run(`document.querySelector("#cosmos-copy-toast a")?.href ?? ""`);
 const via = (browser) => browser.worker(`chrome.storage.session.get("lastWrite").then((s) => s.lastWrite)`);
 
-async function press(browser, page, selector, keys = "alt+shift+c") {
+async function press(browser, page, selector, keys = "alt+c") {
   await browser.clearClipboard();
   await browser.hover(page, selector);
   await browser.key(keys);
@@ -134,7 +134,7 @@ const groups = {
     await test("add: two pictures in one, each with its strip", async () => {
       const page = await browser.open("https://plain.test/plain");
       await press(browser, page, "#one");
-      const { picture, text, png } = await press(browser, page, "#two", "alt+shift+a");
+      const { picture, text, png } = await press(browser, page, "#two", "alt+a");
       const ids = text.split("\n").map(ownLabel);
       assert.deepEqual(ids, server.calls("/copy").map((call) => call.body.id));
       assert.equal(ids.length, 2);
@@ -209,7 +209,7 @@ const groups = {
     await test("a page that no extension can read: a mark on the icon", async () => {
       const page = await browser.open("chrome://version");
       await browser.hover(page, "body");
-      await browser.key("alt+shift+c");
+      await browser.key("alt+c");
       const mark = `chrome.tabs.query({ active: true }).then(async ([{ id: tabId }]) => [await chrome.action.getBadgeText({ tabId }), await chrome.action.getTitle({ tabId })])`;
       await until("the mark", async () => (await browser.worker(mark))[0] === "!");
       assert.equal((await browser.worker(mark))[1], "TasteRef: This page does not allow a copy.");
@@ -248,12 +248,12 @@ const groups = {
     await test("an add right after a copy: no frame and no toast in the pixels", async () => {
       const page = await browser.open("https://plain.test/plain");
       await browser.hover(page, "#two");
-      await browser.key("alt+shift+c");
+      await browser.key("alt+c");
       const { picture, text } = await (async () => {
         await sleep(150);
         await browser.clearClipboard();
         await browser.hover(page, "#one");
-        await browser.key("alt+shift+a");
+        await browser.key("alt+a");
         await until("both", async () => String(await browser.x("xclip", "-selection", "clipboard", "-o", "-t", "UTF8_STRING").catch(() => "")).includes("\n"));
         const copied = await browser.clipboard();
         return { ...copied, picture: await decode(copied.png) };
@@ -320,7 +320,7 @@ const groups = {
       assert.equal(await other.run("typeof chrome === 'undefined' || !chrome.runtime?.sendMessage"), true);
       const ours = await browser.open("https://tasteref.henrikkvamme.no/welcome");
       const before = await send(ours, { type: "status" });
-      assert.deepEqual({ ...before, lastCopyAt: typeof before.lastCopyAt }, { ok: true, version: "4.0.0", connected: false, device: null, lastCopyAt: "number", shortcut: "Alt+Shift+C" });
+      assert.deepEqual({ ...before, lastCopyAt: typeof before.lastCopyAt }, { ok: true, version: "4.0.1", connected: false, device: null, lastCopyAt: "number", shortcut: "Alt+C" });
       assert.match((await send(ours, { type: "connect", code: "wrong" })).error, /used or too old/);
       await signIn(browser);
       const after = await send(ours, { type: "status" });
@@ -357,6 +357,7 @@ const groups = {
       await swap();
       await until("the connection", async () => (await browser.worker(`chrome.storage.local.get("account").then((s) => s.account?.email)`)) === "test@example.com");
       assert.equal((await browser.targets()).some((t) => t.url.endsWith("/welcome")), false, "an update opens no page");
+      assert.equal(await browser.worker(`chrome.commands.getAll().then((all) => all.map((c) => c.shortcut).join())`), ",Alt+A,Alt+C", "the update sets the shortcuts");
       assert.equal(await browser.worker(`chrome.permissions.contains({ permissions: ["cookies"], origins: ["https://www.cosmos.so/*"] })`), true, "the permissions are gone");
       await until("the script", () => browser.worker(`chrome.scripting.getRegisteredContentScripts().then((s) => s.length === 1)`));
       const page = await browser.open("https://www.cosmos.so/e/1850854004");
@@ -411,7 +412,7 @@ async function runGroup(name) {
   };
   try {
     browser = await Browser.start({ extension, ports: server.ports, args });
-    await browser.setShortcuts(incognito);
+    await browser.prepare({ incognito, old });
     const swap = async () => {
       await rm(extension, { recursive: true });
       await cp(EXTENSION, extension, { recursive: true });

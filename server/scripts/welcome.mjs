@@ -97,7 +97,7 @@ async function run(width, height) {
   await state("install");
   assert.match(await page.getByText("Add to Chrome").getAttribute("href"), /^https:\/\/chromewebstore\.google\.com\/detail\/tasteref\/eledonkjkggoioohjinafjplenedpich$/);
   const device = { agents: [{ name: "Codex" }], usedBytes: 2400000, limitBytes: 1024 ** 3 };
-  await change({ device, connected: false, lastCopyAt: null, shortcut: "Alt+Shift+C" });
+  await change({ device, connected: false, lastCopyAt: null, shortcut: "Alt+C" });
   await state("setup");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
@@ -114,7 +114,7 @@ async function run(width, height) {
   if (width !== 1280) await change({});
   await state("practice"); // 1280 waits for the real two-second poll
   assert.equal(codes, 1);
-  assert.deepEqual(await page.locator("kbd").allTextContents(), ["Alt", "Shift", "C"]);
+  assert.deepEqual(await page.locator("kbd").allTextContents(), ["Alt", "C"]);
   assert.ok(await page.locator(".sample").evaluate(img => !img.closest('[data-tasteref="demo"]')));
   await page.locator(".sample").hover();
   await page.reload();
