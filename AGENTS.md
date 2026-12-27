@@ -1,7 +1,7 @@
 # TasteRef
 
-`README.md` says what each part does: the browser extension (`extension/`), the native helper
-(`host/`) and the MCP server with the landing page (`server/`).
+`README.md` says what each part does: the browser extension (`extension/`) and the MCP
+server with the landing page (`server/`).
 
 - Never commit `key.pem` or a device key.
 - Server checks: `npm run typecheck` and `npm run smoke` in `server/`.

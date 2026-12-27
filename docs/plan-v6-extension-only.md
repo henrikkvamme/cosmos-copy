@@ -129,4 +129,4 @@ devices and their grants. A new owner gets an id that can never look like a Cosm
 3. Test on Henrik's Mac: Brave and Ardia, paste into Claude Code, Codex and a chat app.
 4. `/welcome`: the page that checks itself, and `/privacy` for the new facts.
 5. Store listing and submission. Then the landing page Install section, together with its thread.
-6. Remove `host/` and `install.sh` when the store version is live.
+6. Done 2026-12-27: `host/` and `install.sh` are gone, as the store version is live.
