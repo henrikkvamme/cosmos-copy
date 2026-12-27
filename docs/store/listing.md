@@ -17,7 +17,7 @@ The text of the listing and of the privacy form. Keep it equal to what the exten
 ```text
 Teach your agent your taste.
 
-See something you like on the web? Hover over the picture, press Option+Shift+C (Alt+Shift+C on Windows and Linux) and paste it into Claude Code, Codex or another AI agent as a design reference.
+See something you like on the web? Hover over the picture, press Option+Shift+C (Alt+C on Windows and Linux) and paste it into Claude Code, Codex or another AI agent as a design reference.
 
 HOW IT WORKS
 1. Hover over any image or video and press the shortcut.
@@ -27,7 +27,7 @@ HOW IT WORKS
 WHAT YOU GET
 • The picture on your clipboard, in the best quality the site offers
 • A small ID strip under each picture, so your agent knows which reference it is
-• Several references in one paste, with Option+Shift+A
+• Several references in one paste, with Option+Shift+A (Alt+A on Windows and Linux)
 • A vault you can look through, and delete from, at any time
 • A connection to your agent (MCP), set up with one prompt and one click
 
@@ -87,7 +87,7 @@ At most 500 characters.
 ```text
 No test account needed: sign in with any Google account.
 1. After install, the welcome page opens. Click "Sign in with Google without an agent" and sign in.
-2. Hover over the sample picture and press Alt+Shift+C (Option+Shift+C on macOS). A message says "Copied image".
+2. Hover over the sample picture and press Alt+C (Option+Shift+C on macOS). A message says "Copied image".
 3. Paste into any app that takes pictures.
 4. Open https://tasteref.henrikkvamme.no/vault to see the saved reference.
 On another site, hover over any image and use the same shortcut. Connecting an AI agent and Cosmos is optional.

@@ -5,8 +5,8 @@
 Show agents what you like, from any site.
 
 TasteRef is a browser extension and a hosted MCP server for sharing design references with AI
-agents. Press Option+Shift+C on any web page to copy the image or video under your cursor, then
-paste it into Claude Code, Codex or another agent. Each copy is saved to your vault, and your agent
+agents. Press Option+Shift+C (Alt+C on Windows and Linux) on any web page to copy the image or video
+under your cursor, then paste it into Claude Code, Codex or another agent. Each copy is saved to your vault, and your agent
 reads the vault through the MCP server: it searches your references, shows a picker page, designs
 from your choices and shows variants on a canvas page. Cosmos (cosmos.so) is an optional extra.
 
@@ -23,6 +23,9 @@ from your choices and shows variants on a canvas page. Cosmos (cosmos.so) is an 
    from the Chrome Web Store.
 2. The welcome page opens. Sign in there, or set up your agent: its login also connects the extension.
 3. To change a shortcut, open `chrome://extensions/shortcuts`.
+
+The shortcuts below are for macOS. On Windows and Linux they are Alt+C and Alt+A, because Chrome uses
+Alt+Shift+C and Alt+Shift+A itself there. An extension that suggests a key of Chrome gets no shortcut at all.
 
 To run your own copy of the code, open `chrome://extensions`, turn on Developer mode, click "Load
 unpacked" and select `extension/`. In Ardia, open Settings, turn on "Show advanced settings", open
