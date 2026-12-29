@@ -211,10 +211,12 @@ kbd:last-of-type { transition-delay: 70ms; }
 [data-print]:focus-visible { outline: 2px solid currentColor; outline-offset: 6px; }
 [data-print]:is(:focus-visible,:enabled:hover) { z-index: 8; }
 [data-print]:is(:focus-visible,:enabled:hover) .sheet {
-  opacity: 1; transform: translate(var(--hx,0px),var(--hy,0px)) scale(var(--gain,1));
+  opacity: 1; transform: translateY(var(--lift, 0)) scale(var(--gain, 1));
 }
+/* A small lift. A copied print shows the site in full, so a hovered one never covers its neighbours. */
+@media (hover: hover) { [data-print][aria-pressed="false"] { --lift: -8px; --gain: 1.08; } }
 [data-print]:enabled:active .sheet {
-  transform: translate(var(--hx,0px),var(--hy,0px)) scale(calc(var(--gain,1) * var(--press)));
+  transform: translateY(var(--lift, 0)) scale(calc(var(--gain, 1) * var(--press)));
   transition-duration: var(--quick);
 }
 

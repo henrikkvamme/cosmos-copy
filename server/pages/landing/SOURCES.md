@@ -6,10 +6,10 @@ are unretouched. Only these local images appear in the demo.
 
 | File | Page | CSS viewport |
 | --- | --- | --- |
-| site-apple.webp | [Apple AirTag](https://www.apple.com/airtag/) | 1080 × 675 |
-| site-linear.webp | [Linear](https://linear.app/) | 1080 × 675 |
-| site-stripe.webp | [Stripe](https://stripe.com/en-de) | 1040 × 650 |
-| site-teenage.webp | [Teenage Engineering OP–1](https://teenage.engineering/products/op-1) | 1040 × 650 |
+| page-apple.webp | [Apple AirTag](https://www.apple.com/airtag/) | 1080 × 675 |
+| page-linear.webp | [Linear](https://linear.app/) | 1080 × 675 |
+| page-stripe.webp | [Stripe](https://stripe.com/en-de) | 1040 × 650 |
+| page-teenage.webp | [Teenage Engineering OP–1](https://teenage.engineering/products/op-1) | 1040 × 650 |
 
 Linear was scrolled 64 px to start at its navigation, below the announcement
 link. Apple’s region prompt was closed and Stripe’s optional cookies rejected.

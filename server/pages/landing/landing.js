@@ -81,7 +81,6 @@
       if (token !== revision) return;
       root.toggleAttribute("data-moving", !still.matches && !!document.startViewTransition);
       current = print;
-      for (const item of prints) lower(item);
       if (print) root.dataset.look = print.dataset.print;
       else delete root.dataset.look;
       if (zoom && print) {
@@ -126,36 +125,10 @@
     }
   }
 
-  function lower(print) {
-    for (const prop of ["--hx", "--hy", "--gain"]) print.style.removeProperty(prop);
-  }
   for (const print of prints) {
     print.disabled = false;
     print.setAttribute("aria-label", "Copy " + print.querySelector("img").alt);
     print.setAttribute("aria-pressed", "false");
-    // Only the paper moves. Clamp the enlarged preview inside the viewport
-    // and leave its hit area where the visitor first pointed.
-    function lift() {
-      if (transition || print === current || innerWidth <= 740) return;
-      const rect = print.getBoundingClientRect();
-      if (print === mountain) {
-        print.style.setProperty("--hy", "-9px");
-        print.style.setProperty("--gain", "1.03");
-        return;
-      }
-      const room = innerHeight - keys.getBoundingClientRect().bottom - 32;
-      const width = Math.min(646, innerWidth * .62, innerHeight * .87, Math.max(rect.width, room * 1.6));
-      const x = rect.x + rect.width / 2;
-      const y = rect.y + rect.height / 2;
-      const clamp = (point, limit, half) => Math.min(limit - half - 18, Math.max(half + 18, point));
-      print.style.setProperty("--hx", clamp(x, innerWidth, width / 2) - x + "px");
-      print.style.setProperty("--hy", clamp(y, innerHeight, width / 3.2) - y + "px");
-      print.style.setProperty("--gain", Math.max(1, width / rect.width));
-    }
-    print.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") lift(); });
-    print.addEventListener("focus", () => { if (print.matches(":focus-visible")) lift(); });
-    print.addEventListener("pointerleave", () => lower(print));
-    print.addEventListener("blur", () => lower(print));
     print.addEventListener("click", () => develop(print === requested ? null : print));
   }
   // Chromium sends clicks on a view-transition snapshot to the document
