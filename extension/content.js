@@ -56,6 +56,9 @@
       const link = el.closest?.('a[href*="/e/"]');
       const id = link && elementId(link.getAttribute("href"));
       if (id) return { elementId: id, el: link.querySelector("img, video") ?? link };
+      // The cards of the Cosmos web app are buttons with the id beside them, not links.
+      const card = location.hostname.endsWith("cosmos.so") && el.closest?.("[data-elt-id]");
+      if (card && /^\d+$/.test(card.dataset.eltId)) return { elementId: card.dataset.eltId, el: card.querySelector("img, video") ?? card };
     }
     const pageId = location.hostname.endsWith("cosmos.so") && elementId(location.href);
     return pageId ? { elementId: pageId, el: largestMedia()[0] } : null;

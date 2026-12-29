@@ -19,6 +19,7 @@ const exec = promisify(execFile);
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const EXTENSION = join(ROOT, "extension");
 const BEFORE_V4 = "d5ba858"; // the last commit with version 3.7
+const VERSION = JSON.parse(await readFile(join(EXTENSION, "manifest.json"), "utf8")).version;
 const AT_ONCE = 4;
 const work = await mkdtemp(join(tmpdir(), "tasteref-test-"));
 const out = process.env.OUT ?? join(work, "out");
@@ -320,7 +321,7 @@ const groups = {
       assert.equal(await other.run("typeof chrome === 'undefined' || !chrome.runtime?.sendMessage"), true);
       const ours = await browser.open("https://tasteref.henrikkvamme.no/welcome");
       const before = await send(ours, { type: "status" });
-      assert.deepEqual({ ...before, lastCopyAt: typeof before.lastCopyAt }, { ok: true, version: "4.0.2", connected: false, device: null, lastCopyAt: "number", shortcut: "Alt+C" });
+      assert.deepEqual({ ...before, lastCopyAt: typeof before.lastCopyAt }, { ok: true, version: VERSION, connected: false, device: null, lastCopyAt: "number", shortcut: "Alt+C" });
       assert.match((await send(ours, { type: "connect", code: "wrong" })).error, /used or too old/);
       await signIn(browser);
       const after = await send(ours, { type: "status" });
@@ -367,22 +368,71 @@ const groups = {
       assert.deepEqual([picture.width, picture.height], [1200, 821]);
       assert.equal(server.calls("/copy")[0].body.save, false);
     });
+    const loginToCosmos = (seconds) =>
+      browser.worker(`chrome.cookies.set({ url: "https://www.cosmos.so", name: "csms_accessToken", secure: true, httpOnly: true, expirationDate: Date.now() / 1000 + 3600,
+        value: ["{}", JSON.stringify({ exp: Math.floor(Date.now() / 1000) + ${seconds} }), "s"].map((part) => btoa(part).replace(/=+$/, "")).join(".") }).then((cookie) => cookie.value)`);
+    const cosmosSettings = async (picture, check) => {
+      server.state.cosmosCalls.length = 0;
+      const page = await browser.open("https://plain.test/plain");
+      await browser.worker("chrome.action.openPopup()");
+      const popup = await browser.attach((t) => t.url.endsWith("/popup.html"));
+      await until("the gear", () => popup.run(`!!document.getElementById("gear").onclick`));
+      await popup.run(`document.getElementById("gear").click()`);
+      const seen = () => popup.run(`({ hint: document.querySelector("#renew a").checkVisibility(), controls: document.getElementById("like").checkVisibility(), status: document.getElementById("status").textContent, collections: [...document.getElementById("collection").options].map((o) => o.text) })`);
+      await until(picture, async () => check(await seen()));
+      await sleep(300);
+      const state = await seen();
+      await browser.screenshot(join(out, `${picture}.png`));
+      await popup.run("window.close()").catch(() => {});
+      popup.close();
+      page.close();
+      return state;
+    };
     await test("no login on cosmos.so: the settings say so, and it is not an error", async () => {
-      for (const answer of [{ data: { me: null } }, { data: null, errors: [{ message: "You are unauthenticated.", extensions: { code: "AUTHENTICATION" } }] }]) {
-        server.state.cosmos = answer;
-        const page = await browser.open("https://plain.test/plain");
-        await browser.worker("chrome.action.openPopup()");
-        const popup = await browser.attach((t) => t.url.endsWith("/popup.html"));
-        await until("the gear", () => popup.run(`!!document.getElementById("gear").onclick`));
-        await popup.run(`document.getElementById("gear").click()`);
-        await until("the hint", () => popup.run(`document.querySelector("#renew a").checkVisibility()`));
-        await sleep(300);
-        assert.deepEqual(await popup.run(`[document.getElementById("status").textContent, document.getElementById("like").checkVisibility()]`), ["", false]);
-        await browser.screenshot(join(out, "cosmos-signed-out.png"));
-        await popup.run("window.close()").catch(() => {});
-        popup.close();
-        page.close();
-      }
+      const none = await cosmosSettings("cosmos-signed-out", (s) => s.hint);
+      assert.deepEqual([none.status, none.controls, server.state.cosmosCalls.length], ["", false, 0]);
+      await loginToCosmos(-60);
+      const ended = await cosmosSettings("cosmos-login-ended", (s) => s.hint);
+      assert.deepEqual([ended.status, ended.controls, server.state.cosmosCalls.length], ["", false, 0]);
+      await loginToCosmos(600);
+      server.state.cosmos = "refused";
+      const refused = await cosmosSettings("cosmos-login-refused", (s) => s.hint);
+      assert.deepEqual([refused.status, refused.controls], ["", false]);
+      assert.ok(server.state.cosmosCalls.length > 0);
+    });
+    await test("an answer of Cosmos that we cannot read is an error, not a missing login", async () => {
+      await loginToCosmos(700);
+      server.state.cosmos = "broken";
+      const { hint, status } = await cosmosSettings("cosmos-broken", (s) => s.status);
+      assert.equal(status, "Could not reach Cosmos: Cosmos API: HTTP 200 with no data");
+      assert.equal(hint, false);
+    });
+    await test("with a login on cosmos.so: the collections, and C likes and saves there", async () => {
+      server.state.cosmos = "ok";
+      const token = await loginToCosmos(800);
+      const { hint, status, collections } = await cosmosSettings("cosmos-signed-in", (s) => s.collections.length > 1);
+      assert.deepEqual([hint, status], [false, ""]);
+      assert.deepEqual(collections, ["Agent references", "Type (private)", "Second page", "New collection…"]);
+      assert.ok(server.state.cosmosCalls.every((call) => call.authorization === `Bearer ${token}`), "a call has no token");
+      await browser.worker("chrome.storage.session.clear()");
+      server.state.cosmosCalls.length = 0;
+      const page = await browser.open("https://www.cosmos.so/e/1850854004");
+      await press(browser, page, "#one", "c");
+      const save = await until("the save", () => server.state.cosmosCalls.find((call) => call.field === "editElementsConnectionsToClusters"));
+      assert.deepEqual(save.variables, { userId: 7, elementIds: [1850854004], clusterIds: [11] });
+      const like = server.state.cosmosCalls.find((call) => call.field === "like(");
+      assert.deepEqual(like.variables.input, { elementId: 1850854004, userId: 7, userInteractionSource: "ELEMENT_VIEW" });
+      await until("the toast", async () => /saved to Agent references/.test(await toastText(page)));
+      await sleep(300);
+      await browser.screenshot(join(out, "cosmos-copy.png"));
+    });
+    await test("C on a card in a grid of cosmos.so", async () => {
+      await browser.worker("chrome.storage.session.clear()");
+      server.state.cosmosCalls.length = 0;
+      const page = await browser.open("https://www.cosmos.so/explore");
+      const { text } = await press(browser, page, "#one", "c");
+      assert.equal(text, "cosmos 1850854004-65 · call note_references");
+      await until("the save", () => server.state.cosmosCalls.some((call) => call.field === "editElementsConnectionsToClusters"));
     });
     await test("C on cosmos.so when our server has no picture: from the CDN of Cosmos", async () => {
       server.state.copy = "failed";

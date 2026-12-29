@@ -8,8 +8,8 @@ helper. The vault stays on Henrik's hosted server. Sign-in is mandatory, and eac
 1. Clicks "Add to Chrome" in the Chrome Web Store. The welcome page opens, with one button.
 2. Clicks "Copy setup" and pastes it into their agent. The agent adds the server and opens the browser.
 3. Clicks "Continue with Google" on that page. This one click signs in, allows the agent and connects
-   the extension. The page then shows a sample picture.
-4. Hovers the picture, presses Option+Shift+C and pastes.
+   the extension.
+4. Hovers any picture on the web, presses Option+Shift+C and pastes.
 
 A second agent needs only the paste and one "Allow". A person who wants no agent yet can sign in from a
 small link on the welcome page.
