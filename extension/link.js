@@ -5,9 +5,9 @@
 //
 // With "Connect Cosmos", the extension also relays the csms_accessToken cookie, so that agents can
 // read the person's Cosmos collections. The server checks the cookie with Cosmos.
+import { cosmosLogin, isLoginCookie } from "./cosmos.js";
 import { COSMOS_ACCESS, SERVER } from "./defaults.js";
 
-const COOKIE = { url: "https://www.cosmos.so", name: "csms_accessToken" };
 const REFRESH_MINUTES = 6 * 60;
 const RETRY_MINUTES = [1, 5, 30];
 const TIMEOUT_MS = 10_000;
@@ -108,16 +108,6 @@ export async function disconnect() {
 
 export const cosmosGranted = () => chrome.permissions.contains(COSMOS_ACCESS);
 
-// The JWT's expiry, read without checking the signature (the server checks it with Cosmos).
-function tokenExpiry(token) {
-  try {
-    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return payload.exp * 1000;
-  } catch {
-    return 0;
-  }
-}
-
 const setLink = (state) => chrome.storage.local.set({ link: { ...state, at: Date.now() } });
 
 let running = null;
@@ -126,12 +116,11 @@ export function relay(reason) {
   running ??= (async () => {
     try {
       if (!(await isConnected()) || !(await cosmosGranted())) return;
-      const cookie = await chrome.cookies.get(COOKIE);
-      const exp = cookie ? tokenExpiry(cookie.value) : 0;
-      if (!cookie || exp <= Date.now()) return await setLink({ ok: false, reason: "signed-out" });
+      const login = await cosmosLogin();
+      if (!login) return await setLink({ ok: false, reason: "signed-out" });
       const { key, name } = await device();
-      const body = await (await post("/link", { token: cookie.value, deviceKey: key, deviceName: name })).json();
-      await setLink({ ok: true, username: body.username, tokenExp: exp });
+      const body = await (await post("/link", { token: login.token, deviceKey: key, deviceName: name })).json();
+      await setLink({ ok: true, username: body.username, tokenExp: login.exp });
       await chrome.alarms.clear("link-retry");
       await chrome.storage.local.remove("linkRetry");
     } catch (err) {
@@ -182,7 +171,7 @@ function watchCookie() {
   if (watching || !chrome.cookies) return;
   watching = true;
   chrome.cookies.onChanged.addListener(({ cookie, removed }) => {
-    if (!removed && cookie.name === COOKIE.name && cookie.domain.endsWith("cosmos.so")) relay("cookie");
+    if (!removed && isLoginCookie(cookie)) relay("cookie");
   });
 }
 

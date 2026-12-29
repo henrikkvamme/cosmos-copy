@@ -1,39 +1,56 @@
-// Cosmos access, with the person's cosmos.so session cookies.
-// Cosmos uses persisted GraphQL queries. The hashes come from the Cosmos web
-// bundle (assets/graphql-*.js, names from assets/api-*.js). If Cosmos changes
-// them, the calls fail with a clear error and copying to the clipboard still works.
-const QUERIES = {
-  me: "sha256:bec68711b46272bf22c04623a42abcdd29ad9a114b1c079b05f8c670be1f543b",
-  isLiked: "sha256:21ab2856fde6eeb57fff1c6ba179109499cb485f4ce3f4d2e3427bc62c11fb91",
-  like: "sha256:abc5472ae8340c2c0718a44aedc9fcb7d21ef55400682019b5c938c608181129",
-  clusterBySlug: "sha256:4efc84bf9ebb4956d698e4421cbd8947aa8b0951fec75251c8bf4786696dbcb2",
-  createCluster: "sha256:7cc419bfdc9204f75bdf48af0571a7d9cdb56397cc60a27910d7fbc0d968b5a7",
-  editConnections: "sha256:50f4d890cc8758987cb2d0b6d4adefda81e5c17d5b7208b93c74f937005777a3",
-  searchClusters: "sha256:5bf09e7334f5cbb379c0733feaa82b8ed5c1e118842ea675545aa9b4360d28f6",
-};
+// Cosmos access, with the person's login on cosmos.so.
+// The Cosmos web app calls the same API with the same token: the csms_accessToken cookie, a JWT
+// that Cosmos renews when the person visits the site.
+const API = "https://api.cosmos.so/graphql";
+const COOKIE = { url: "https://www.cosmos.so", name: "csms_accessToken" };
+
+export const isLoginCookie = (cookie) => cookie.name === COOKIE.name && cookie.domain.endsWith("cosmos.so");
+
+// The JWT's expiry, read without checking the signature (Cosmos checks it).
+function tokenExpiry(token) {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return payload.exp * 1000;
+  } catch {
+    return 0;
+  }
+}
+
+/** The login of this browser on cosmos.so: { token, exp }, or null when there is none that is valid. */
+export async function cosmosLogin() {
+  const cookie = await chrome.cookies.get(COOKIE);
+  const exp = cookie ? tokenExpiry(cookie.value) : 0;
+  return exp > Date.now() ? { token: cookie.value, exp } : null;
+}
 
 /** No session on cosmos.so. Not a fault: the login there ends by itself after some days. */
 const signedOut = () => Object.assign(new Error("Sign in to Cosmos first"), { code: "cosmos_signed_out" });
 
-async function graphql(documentId, variables = {}) {
-  const res = await fetch("https://www.cosmos.so/api/graphql", {
+async function graphql(query, variables = {}) {
+  const login = await cosmosLogin();
+  if (!login) throw signedOut();
+  const res = await fetch(API, {
     method: "POST",
-    credentials: "include",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ documentId, variables }),
+    credentials: "omit",
+    headers: { "content-type": "application/json", authorization: `Bearer ${login.token}` },
+    body: JSON.stringify({ query, variables }),
   });
-  const body = await res.json().catch(() => ({}));
-  if (body.errors?.some((error) => error.extensions?.code === "AUTHENTICATION")) throw signedOut();
-  if (!res.ok || body.errors?.length) {
-    throw new Error(`Cosmos API: ${body.errors?.[0]?.message ?? `HTTP ${res.status}`}`);
+  const body = await res.json().catch(() => null);
+  if (body?.errors?.some((error) => error.extensions?.code === "AUTHENTICATION")) throw signedOut();
+  // An answer without data is a fault of the API or of this file, never a missing login.
+  if (!res.ok || body?.errors?.length || !body?.data) {
+    const error = body?.errors?.[0];
+    throw Object.assign(new Error(`Cosmos API: ${error?.message ?? `HTTP ${res.status} with no data`}`), { apiCode: error?.extensions?.code });
   }
   return body.data;
 }
 
+const CLUSTER = "id name slug isPrivate owner { username }";
+
 let mePromise;
 function me() {
-  mePromise ??= graphql(QUERIES.me).then((data) => {
-    if (!data?.me?.id) throw signedOut();
+  mePromise ??= graphql("query { me { id username } }").then((data) => {
+    if (!data.me?.id) throw signedOut();
     return { id: data.me.id, username: data.me.username };
   });
   mePromise.catch(() => (mePromise = undefined));
@@ -49,19 +66,24 @@ export const cosmos = {
   me,
 
   async isLiked(elementId) {
-    const data = await graphql(QUERIES.isLiked, { elementId: Number(elementId), userId: (await me()).id });
+    const data = await graphql(
+      `query ($elementId: ElementId!, $userId: UserId!) {
+        elementView(elementId: $elementId) { element { __typename id isLikedBy(userId: $userId) } }
+      }`,
+      { elementId: Number(elementId), userId: (await me()).id },
+    );
     return Boolean(data?.elementView?.element?.isLikedBy);
   },
 
-  // The like mutation toggles, so check the state first. A second press while a like is
-  // in progress shares that like, so two presses cannot toggle twice.
+  // Checks the state first: the like mutation was a toggle once. A second press while a like is
+  // in progress shares that like.
   like(elementId) {
     const key = String(elementId);
     if (!pendingLikes.has(key)) {
       const run = (async () => {
         if (await cosmos.isLiked(key)) return;
         const input = { elementId: Number(key), userId: (await me()).id, userInteractionSource: "ELEMENT_VIEW" };
-        await graphql(QUERIES.like, { input });
+        await graphql("mutation ($input: LikeElementInput!) { element { like(input: $input) { success } } }", { input });
       })().finally(() => pendingLikes.delete(key));
       pendingLikes.set(key, run);
     }
@@ -72,25 +94,44 @@ export const cosmos = {
   async collection(name) {
     const { id: userId, username } = await me();
     const slug = slugify(name);
-    const found = await graphql(QUERIES.clusterBySlug, {
-      slug,
-      ownerUsername: username,
-      userId,
-      fetchSubCluster: false,
-      isLoggedIn: true,
-    }).catch(() => null);
+    const found = await graphql(
+      `query ($slug: String!, $ownerUsername: String!) {
+        cluster(input: { slug: $slug, ownerUsername: $ownerUsername }) { ${CLUSTER} }
+      }`,
+      { slug, ownerUsername: username },
+    ).catch((err) => {
+      if (err.apiCode === "NOT_FOUND") return null;
+      throw err;
+    });
     if (found?.cluster?.id) return { id: found.cluster.id, name, slug: found.cluster.slug ?? slug, username };
-    const created = await graphql(QUERIES.createCluster, { name, userId, isPrivate: false, isLoggedIn: true });
+    const created = await graphql(
+      `mutation ($input: CreateClusterInput!) { cluster { create(input: $input) { ${CLUSTER} } } }`,
+      { input: { name, userId, isPrivate: false } },
+    );
     const cluster = created?.cluster?.create;
     if (!cluster?.id) throw new Error("Could not create the Cosmos collection");
     return { id: cluster.id, name, slug: cluster.slug ?? slug, username };
   },
 
-  // The person's collections, for the "Save to" menu. An empty search term lists them all.
+  // The person's collections, for the "Save to" menu.
   async collections() {
     const { id: userId, username } = await me();
-    const data = await graphql(QUERIES.searchClusters, { userId, searchTerm: "" });
-    return (data?.searchClusters?.items ?? []).map((c) => ({
+    const all = [];
+    let pageCursor = null;
+    do {
+      const { userClusters } = await graphql(
+        `query ($userId: UserId!, $pageCursor: String) {
+          userClusters(userId: $userId, meta: { pageSize: 100, pageCursor: $pageCursor }) {
+            items { ${CLUSTER} }
+            meta { nextPageCursor }
+          }
+        }`,
+        { userId, pageCursor },
+      );
+      all.push(...userClusters.items);
+      pageCursor = userClusters.meta?.nextPageCursor;
+    } while (pageCursor && all.length < 1000);
+    return all.map((c) => ({
       id: c.id,
       name: c.name,
       slug: c.slug,
@@ -100,12 +141,16 @@ export const cosmos = {
   },
 
   async save(elementId, clusterId) {
-    const data = await graphql(QUERIES.editConnections, {
-      clusterIdsToConnect: [clusterId],
-      clusterIdsToDisconnect: [],
-      elementIds: [Number(elementId)],
-      userId: (await me()).id,
-    });
+    const data = await graphql(
+      `mutation ($userId: UserId!, $elementIds: [ElementId!]!, $clusterIds: [ClusterId!]!) {
+        element {
+          editElementsConnectionsToClusters(
+            input: { userId: $userId, elementIds: $elementIds, clusterIdsToConnect: $clusterIds, clusterIdsToDisconnect: [] }
+          ) { success }
+        }
+      }`,
+      { userId: (await me()).id, elementIds: [Number(elementId)], clusterIds: [clusterId] },
+    );
     if (!data?.element?.editElementsConnectionsToClusters?.success) throw new Error("Cosmos did not save the element");
   },
 

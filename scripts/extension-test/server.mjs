@@ -12,7 +12,8 @@ export async function startServer({ tls, assets }) {
     devices: new Map(), // key -> name
     copy: "ok", // ok | failed | slow | full
     connections: new Set(),
-    cosmos: { errors: [{ message: "fake Cosmos" }] }, // the answer of the GraphQL of Cosmos
+    cosmos: "ok", // ok | refused | broken: what the API of Cosmos does with a login
+    cosmosCalls: [], // each call to the API of Cosmos: { field, variables, authorization }
   };
   const page = (body) => `<!doctype html><title>Test page</title><style>body{margin:0;background:#fff}img,video{display:block}</style>${body}`;
   const picture = (name, style) => `<img id="${name}" alt="A test picture" src="https://images.test/${name}.png" style="${style}">`;
@@ -22,6 +23,8 @@ export async function startServer({ tls, assets }) {
     "/cut": page(`<div style="width:300px;height:200px;overflow:hidden;margin:40px">${picture("one", "width:600px;height:400px")}</div>`),
     "/video": page('<video id="video" src="https://images.test/clip.webm" muted autoplay loop style="width:640px;height:360px"></video>'),
     "/e/1850854004": `<!doctype html><title>Element</title><script type="application/ld+json">{"@type":"ImageObject","contentUrl":"https://cdn.cosmos.so/one.png"}</script>${picture("one", "width:600px;height:400px")}`,
+    // A grid of the Cosmos web app: the card is a button, and only this attribute has the id.
+    "/explore": page(`<div data-elt-id="1850854004"><button type="button" style="border:0;padding:0">${picture("one", "width:600px;height:400px")}</button></div>`),
     "/welcome": page("<h1>Welcome</h1>"),
   };
 
@@ -60,6 +63,34 @@ export async function startServer({ tls, assets }) {
     json(404, { error: "Not found." });
   }
 
+  // The API of Cosmos, as the real one answers since December 2026: only with the token, and a call
+  // from the extension needs the CORS answer.
+  async function cosmosApi(req, res) {
+    const headers = { "content-type": "application/json", "access-control-allow-origin": req.headers.origin ?? "*", "access-control-allow-headers": "authorization,content-type", "access-control-allow-methods": "POST" };
+    if (req.method === "OPTIONS") return res.writeHead(200, headers).end();
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { query, variables } = JSON.parse(Buffer.concat(chunks));
+    const field = ["editElementsConnectionsToClusters", "userClusters", "isLikedBy", "create(", "like(", "cluster(", "me {"].find((name) => query.includes(name));
+    const authorization = req.headers.authorization;
+    state.cosmosCalls.push({ field, variables, authorization });
+    if (state.cosmos === "broken") return res.writeHead(200, { ...headers, "content-type": "text/html" }).end("<!doctype html><title>Cosmos</title>");
+    if (state.cosmos === "refused" || !authorization?.startsWith("Bearer ")) {
+      return res.writeHead(401, headers).end(JSON.stringify({ errors: [{ message: "You are unauthenticated. Sign in first.", extensions: { code: "AUTHENTICATION" } }] }));
+    }
+    const cluster = (id, name, isPrivate = false) => ({ id, name, slug: name.toLowerCase().replace(/ /g, "-"), isPrivate, owner: { username: "tester" } });
+    const more = Boolean(variables.pageCursor);
+    const data = {
+      "me {": { me: { id: 7, username: "tester" } },
+      "cluster(": { cluster: cluster(11, "Agent references") },
+      userClusters: { userClusters: { items: more ? [cluster(13, "Second page")] : [cluster(11, "Agent references"), cluster(12, "Type", true)], meta: { nextPageCursor: more ? null : "next" } } },
+      isLikedBy: { elementView: { element: { id: 1850854004, isLikedBy: false } } },
+      "like(": { element: { like: { success: true } } },
+      editElementsConnectionsToClusters: { element: { editElementsConnectionsToClusters: { success: true } } },
+    }[field];
+    res.writeHead(200, headers).end(JSON.stringify(data ? { data } : { errors: [{ message: `The fake Cosmos has no ${field}`, extensions: { code: "FAKE" } }] }));
+  }
+
   function handle(req, res) {
     const host = req.headers.host.split(":")[0];
     const path = new URL(req.url, "http://x").pathname;
@@ -70,7 +101,7 @@ export async function startServer({ tls, assets }) {
       // As on the web: no CORS for pictures, but the CDN of Cosmos has it.
       return res.writeHead(file ? 200 : 404, { "content-type": type, ...(host === "cdn.cosmos.so" ? { "access-control-allow-origin": "*" } : {}) }).end(file);
     }
-    if (path === "/api/graphql") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(state.cosmos));
+    if (host === "api.cosmos.so") return void cosmosApi(req, res).catch(() => res.destroy());
     const headers = { "content-type": "text/html" };
     if (host === "csp.test") headers["content-security-policy"] = "default-src 'none'; img-src *; style-src 'unsafe-inline'";
     if (host === "policy.test") headers["permissions-policy"] = "clipboard-write=()";
