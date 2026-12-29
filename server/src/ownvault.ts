@@ -21,7 +21,7 @@ import { compressPicture, compressVideo, MAX_PIXELS } from "./compress.js";
 import type { Reference } from "./cosmos.js";
 import type { DiskGuard, VaultLimits } from "./limits.js";
 import { writeFileAtomic } from "./store.js";
-import { dot, KINDS, kindOf, LOOK_CLOSEST, LOOK_MIN, LOOK_VERSION, packVector, unpackVector, type Understanding } from "./understand.js";
+import { dot, KINDS, kindOf, LOOK_CLOSEST, LOOK_MIN, LOOK_SURE, LOOK_VERSION, packVector, unpackVector, type Understanding } from "./understand.js";
 
 export const OWN_ID_PATTERN = /^t\d{15}$/;
 export const OWNER_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -111,6 +111,12 @@ export interface CheckedFile {
   keep?: true;
   /** A video: its still frame, a JPEG file next to the file. The caller of check() deletes it. */
   frame?: string;
+}
+
+/** The result of a search, each list best first. */
+export interface OwnMatches {
+  sure: OwnItem[];
+  maybe: OwnItem[];
 }
 
 export interface Usage {
@@ -639,11 +645,12 @@ export class OwnVault {
 
   /**
    * The items that fit a search, best first: by what the picture shows, and by the words of its
-   * description, its page and the tasks it was used for (`tasks`, words per id).
+   * description, its page and the tasks it was used for (`tasks`, words per id). `sure`: the words
+   * match or the picture fits well. `maybe`: the picture fits a little, and about half are wrong.
    */
-  async search(owner: string, query: string, tasks: Map<string, string> = new Map()): Promise<OwnItem[]> {
+  async search(owner: string, query: string, tasks: Map<string, string> = new Map()): Promise<OwnMatches> {
     const items = await this.list(owner);
-    if (items.length === 0) return [];
+    if (items.length === 0) return { sure: [], maybe: [] };
     const wanted = await this.understanding?.ofQuery(query);
     const looks = wanted ? await this.looksOf(owner, items) : undefined;
     const found = items.map((item) => {
@@ -652,9 +659,12 @@ export class OwnVault {
       return { item, words: words.score, fit: (wanted && vector ? dot(wanted, vector) : 0) + WORDS_WEIGHT * words.share };
     });
     found.sort((a, b) => b.fit - a.fit || b.words - a.words);
-    const good = found.filter((entry) => entry.words > 0 || (wanted && entry.fit >= LOOK_MIN));
-    const closest = () => (wanted ? found.filter((entry) => entry.fit >= LOOK_CLOSEST).slice(0, 5) : []);
-    return (good.length ? good : closest()).map((entry) => entry.item);
+    const isSure = (entry: (typeof found)[number]) => entry.words > 0 || entry.fit >= LOOK_SURE;
+    const sure = found.filter(isSure);
+    const rest = wanted ? found.filter((entry) => !isSure(entry)) : [];
+    let maybe = rest.filter((entry) => entry.fit >= LOOK_MIN);
+    if (sure.length + maybe.length === 0) maybe = rest.filter((entry) => entry.fit >= LOOK_CLOSEST).slice(0, 5);
+    return { sure: sure.map((entry) => entry.item), maybe: maybe.map((entry) => entry.item) };
   }
 
   // ---- The jobs that make videos and animated pictures smaller, one at a time ----
@@ -859,14 +869,16 @@ const FILLER = new Set("a an and app at by for from in is it like my new of on o
 
 /**
  * How well the words of an item match a query. score 0: no match by words alone. share: the part of
- * the query that the description, the tags, the kind and the tasks hold.
+ * the query that the description, the tags, the tasks and the kind hold. The kind is a guess of the
+ * model, so it moves an item up, but it is no match by itself.
  */
 export function matchWords(item: OwnItem, query: string, tasks = ""): { score: number; share: number } {
   const all = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((token) => token.length > 1);
   const real = all.filter((token) => !FILLER.has(token));
   const tokens = real.length ? real : all;
   if (tokens.length === 0) return { score: 0, share: 0 };
-  const strong = [item.description, ...(item.tags ?? []), item.look?.kind && KINDS[item.look.kind]?.words, tasks].filter(Boolean).join(" ").toLowerCase();
+  const kind = (item.look?.kind && KINDS[item.look.kind]?.words) || "";
+  const strong = [item.description, ...(item.tags ?? []), tasks].filter(Boolean).join(" ").toLowerCase();
   const weak = [item.pageTitle, item.alt, item.site].filter(Boolean).join(" ").toLowerCase();
   let score = 0;
   let hits = 0;
@@ -875,7 +887,7 @@ export function matchWords(item: OwnItem, query: string, tasks = ""): { score: n
     const inStrong = strong.includes(token);
     const inWeak = weak.includes(token);
     if (inStrong || inWeak) hits += 1;
-    if (inStrong) strongHits += 1;
+    if (inStrong || kind.includes(token)) strongHits += 1;
     score += (inStrong ? 2 : 0) + (inWeak ? 1 : 0);
   }
   // More than half of the words must match, so one common word does not bring in everything.

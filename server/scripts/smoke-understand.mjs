@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import sharp from "sharp";
-import { Understanding } from "../dist/understand.js";
+import { aroundCosmos } from "../dist/design.js";
+import { LOOK_VERSION, Understanding } from "../dist/understand.js";
 import { makeToken, startFakeCosmos } from "./fake-cosmos.mjs";
 import { check, freePort, main, newId, newKey, SERVER_DIR, until } from "./lib.mjs";
 
@@ -68,6 +69,12 @@ await main(
     };
     const checkDigits = (id) => String(98n - ((BigInt(id.slice(1)) * 100n) % 97n)).padStart(2, "0");
 
+    // ---- The order of the two sources ----
+    const mixed = aroundCosmos({ sure: ["s1", "s2"], maybe: ["m1", "m2", "m3", "m4", "m5", "m6"] }, 10, 10);
+    check("sure matches go before Cosmos, unsure ones after, and the limit holds", mixed.before.join() === "s1,s2" && mixed.after.join() === "m1,m2" && mixed.left === 6, mixed);
+    const few = aroundCosmos({ sure: ["s1", "s2"], maybe: ["m1"] }, 2, 10);
+    check("a small limit keeps a place for Cosmos and drops the unsure ones", few.before.join() === "s1" && few.after.length === 0 && few.left === 1, few);
+
     // ---- No model: the vault works as before ----
     let stop = await startServer(join(dataDir, "none"));
     try {
@@ -115,7 +122,7 @@ await main(
     stop = await startServer(MODEL);
     try {
       const looked = await until(items, (list) => list.every((item) => item.look), LONG);
-      check("older pictures are looked at after a start", looked.every((item) => item.look?.v === 1), looked.map((item) => item.look));
+      check("older pictures are looked at after a start", looked.every((item) => item.look?.v === LOOK_VERSION), looked.map((item) => item.look));
       // The model gives no kind when it is not sure, so a drawn mark can have none. A wrong one is a fault.
       check("the kinds are right", [undefined, "logo"].includes(looked.find((i) => i.id === ids.logo).look?.kind) && looked.find((i) => i.id === ids.dashboard).look?.kind === "dashboard", looked.map((item) => item.look));
       const call = await connect();
@@ -138,7 +145,7 @@ await main(
       const saved = await fetch(`${base}/vault/upload`, { method: "POST", headers: { "x-device-key": key, "x-username": "henrikkvamme", "x-meta": meta, "content-type": "application/octet-stream" }, body: mirrored });
       console.log(`     the save took ${Date.now() - started} ms`);
       const fresh = await until(async () => (await items()).find((item) => item.id === id), (item) => item?.look, LONG);
-      check("a new save is looked at", saved.status === 200 && fresh.look?.v === 1, fresh);
+      check("a new save is looked at", saved.status === 200 && fresh.look?.v === LOOK_VERSION, fresh);
       check("a search finds both logos", (await call("search_references", { query: "logo" })).ids.sort().join() === [id, ids.logo].sort().join());
       check("one file per picture says what it shows", (await readdir(join(dataDir, "vault", OWNER, "look"))).length === 3);
     } finally {

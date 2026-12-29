@@ -15,8 +15,8 @@ import type { Answer, Ask } from "./understand-worker.js";
 type Log = (fields: Record<string, unknown>) => void;
 
 export const VECTOR_LENGTH = 768;
-/** Change it with the model: every picture is then looked at again. */
-export const LOOK_VERSION = 1;
+/** Raise it after a change of the model or the kinds: every picture is then looked at again. */
+export const LOOK_VERSION = 2;
 
 const FILES = ["vision.onnx", "text.onnx", "tokenizer.json", "tokenizer_config.json"];
 const IDLE_MS = 3 * 60_000;
@@ -43,11 +43,13 @@ export const KINDS: Record<string, { prompts: string[]; words: string }> = {
   "portrait photo": { prompts: ["a portrait photograph of a person"], words: "portrait portraits photo photos photography" },
 };
 /** The best kind must fit, and must be better than the second one, or the picture gets no label. */
-const KIND_MIN = 0.02;
-const KIND_GAP = 0.01;
+const KIND_MIN = 0.03;
+const KIND_GAP = 0.02;
 
 /** How well a picture must fit a search to be in the result. Measured on 110 pictures of 11 kinds. */
 export const LOOK_MIN = 0.045;
+/** From here a fit is right in about 6 of 7 cases. Below it, in about half of them. */
+export const LOOK_SURE = 0.065;
 /** With no good fit, the closest ones are still worth a look, down to this. */
 export const LOOK_CLOSEST = 0.025;
 
