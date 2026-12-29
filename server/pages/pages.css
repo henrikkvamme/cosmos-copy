@@ -25,6 +25,8 @@ h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.01em
 .btn[aria-busy="true"] { cursor: progress; }
 .message { max-width: 520px; margin: 18vh auto 0; padding: 0 24px; }
 .message p { color: var(--muted); margin: 0 0 16px; }
+.message p a { color: var(--text); text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.message p a:hover { text-decoration-color: var(--accent); }
 
 /* ---- Picker ---- */
 .picker main { max-width: 1280px; margin: 0 auto; padding: 28px 24px 120px; }

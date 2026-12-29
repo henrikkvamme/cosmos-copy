@@ -102,6 +102,29 @@ function within<T>(step: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+/** Time for one try at a larger version. The extension waits 4 seconds in all. */
+const LARGER_TIMEOUT_MS = 1_500;
+
+/**
+ * The addresses of larger versions of a picture, best first. Grids on these sites show small ones:
+ * 236 to 736 px wide on Pinterest and 400 px on Cosmos. Not every picture on Pinterest has an original.
+ */
+export function largerVersions(raw: string): string[] {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return [];
+  }
+  if (url.hostname === "i.pinimg.com") {
+    const [, size, rest] = /^\/(\d+)x(?:\d+)?(?:_RS)?\/(.+)$/.exec(url.pathname) ?? [];
+    if (!rest) return [];
+    return ["originals", ...(Number(size) < 736 ? ["736x"] : [])].map((version) => `${url.origin}/${version}/${rest}`);
+  }
+  if (url.hostname === "cdn.cosmos.so" && url.searchParams.has("w")) return [`${url.origin}${url.pathname}`];
+  return [];
+}
+
 export class Downloader {
   private readonly resolve: (host: string) => Promise<Address[]>;
 
@@ -173,9 +196,17 @@ export class Downloader {
     });
   }
 
-  /** Writes the file at `url` to `target`. Throws DownloadError, and then leaves no file. */
+  /** Writes the largest version of the file at `url` to `target`. Throws DownloadError, and then leaves no file. */
   async toFile(raw: string, target: string, maxBytes: number, pageUrl?: string): Promise<void> {
-    const signal = AbortSignal.timeout(this.options.timeoutMs ?? TIMEOUT_MS);
+    for (const larger of largerVersions(raw)) {
+      const done = await this.fetch(larger, target, maxBytes, pageUrl, LARGER_TIMEOUT_MS).then(() => true, () => false);
+      if (done) return;
+    }
+    await this.fetch(raw, target, maxBytes, pageUrl, this.options.timeoutMs ?? TIMEOUT_MS);
+  }
+
+  private async fetch(raw: string, target: string, maxBytes: number, pageUrl: string | undefined, timeoutMs: number): Promise<void> {
+    const signal = AbortSignal.timeout(timeoutMs);
     let referer: string | undefined;
     try {
       // The origin only, as a browser sends it to another site. Some image hosts ask for it.

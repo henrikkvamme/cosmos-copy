@@ -25,6 +25,8 @@ const secret = (value) => (secrets.push(value), value);
 const picture = (width, height, sigma = 40) => sharp({ create: { width, height, channels: 3, background: "#000", noise: { type: "gaussian", mean: 128, sigma } } }).png().toBuffer();
 const files = { "/a.png": await picture(300, 200), "/b.png": await picture(300, 200), "/c.png": await picture(300, 200), "/d.png": await picture(300, 200) };
 const ffmpeg = await run("ffmpeg", ["-version"]).then(() => true, () => false);
+// Pinterest: a small version in the grid, and an original that not every picture has.
+Object.assign(files, { "/474x/aa/one.jpg": await picture(47, 30), "/originals/aa/one.jpg": await picture(300, 190), "/236x/aa/two.jpg": await picture(23, 30), "/736x/aa/two.jpg": await picture(73, 95), "/474x/aa/three.jpg": await picture(47, 31) });
 if (ffmpeg) {
   await run("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=duration=1:size=640x360:rate=30", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-pix_fmt", "yuv420p", join(root, "v.mp4")]);
   files["/v.mp4"] = await readFile(join(root, "v.mp4"));
@@ -55,7 +57,7 @@ await writeFile(
 
 const env = {
   COSMOS_GRAPHQL_URL: fake.url,
-  COPY_TEST_HOSTS: JSON.stringify({ "site.example": ["93.184.216.34"], "inside.example": ["10.0.0.8"] }),
+  COPY_TEST_HOSTS: JSON.stringify({ "site.example": ["93.184.216.34"], "inside.example": ["10.0.0.8"], "i.pinimg.com": ["93.184.216.35"] }),
   COPY_TEST_PORT: String(site.address().port),
 };
 let server = await startServer({ dataDir, port: await freePort(), env });
@@ -153,6 +155,9 @@ await main(async () => {
     check("copy: an id of another picture gives 409 id_used", used.status === 409 && used.json.code === "id_used", used.json);
     const unsaved = await copy(key, "/c.png", { save: false });
     check("copy: save false gives the bytes and stores nothing", unsaved.status === 200 && unsaved.saved === "0" && unsaved.bytes.equals(files["/c.png"]) && (await ada.get("/account/api/vault")).json.total === 2);
+    const pin = async (path) => (await copy(key, path, { save: false, url: `http://i.pinimg.com${path}` })).bytes;
+    check("copy: a small picture of Pinterest gives the original", (await pin("/474x/aa/one.jpg")).equals(files["/originals/aa/one.jpg"]));
+    check("copy: with no original, the 736 px version, else the picture itself", (await pin("/236x/aa/two.jpg")).equals(files["/736x/aa/two.jpg"]) && (await pin("/474x/aa/three.jpg")).equals(files["/474x/aa/three.jpg"]));
     const typed = await copy(key, "/wrong-type", { save: false });
     check("copy: the type comes from the bytes, not from the header of the site", typed.status === 200 && typed.headers.get("content-type") === "image/png", typed.json);
     for (const [name, path] of [["HTML with an image type", "/page.png"], ["an SVG", "/vector.svg"], ["a missing file", "/nothing.png"], ["a redirect to a private address", "/inside"]]) {
