@@ -11,7 +11,7 @@ import { z } from "zod";
 import { CosmosError, getElement, getElementWithToken, type Reference } from "./cosmos.js";
 import { loadVisual } from "./image.js";
 import { errorResult, isOwnId, parseFileName, parseId, parseLabel } from "./mcp.js";
-import { OWN_THUMB_URL, toReference as ownReference, type OwnItem } from "./ownvault.js";
+import { OWN_THUMB_URL, toReference as ownReference, type OwnItem, type OwnMatches } from "./ownvault.js";
 import {
   ID_PATTERN,
   MAX_CANDIDATES,
@@ -246,7 +246,7 @@ export async function historyContext(ctx: DesignContext): Promise<(id: string) =
 }
 
 /** Searches the references from other sites, also by the tasks that the user chose them for. */
-export async function searchOwn(ctx: DesignContext, term: string): Promise<OwnItem[]> {
+export async function searchOwn(ctx: DesignContext, term: string): Promise<OwnMatches> {
   const tasks = new Map<string, string>();
   for (const entry of await ctx.picks.history(ctx.owner).catch(() => [])) {
     for (const item of entry.picked) {
@@ -254,6 +254,17 @@ export async function searchOwn(ctx: DesignContext, term: string): Promise<OwnIt
     }
   }
   return ctx.own.search(ctx.owner, term, tasks);
+}
+
+/**
+ * Cosmos gives no score, so the two sources cannot be sorted together: the sure matches from other
+ * sites go before the Cosmos results and the unsure ones after them. `left` is the number of places
+ * for Cosmos, at least one.
+ */
+export function aroundCosmos(matches: OwnMatches, places: number, most: number): { before: OwnItem[]; after: OwnItem[]; left: number } {
+  const before = matches.sure.slice(0, Math.min(most, places - 1));
+  const after = matches.maybe.slice(0, Math.min(most - before.length, Math.floor((places - before.length) / 4)));
+  return { before, after, left: places - before.length - after.length };
 }
 
 export function registerDesignTools(server: McpServer, ctx: DesignContext, withToken: WithToken): void {
@@ -476,8 +487,10 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       }
 
       // The references from other sites, in the whole vault only: a collection is a Cosmos collection.
-      const own = collection ? [] : await (term ? searchOwn(ctx, term) : ctx.own.list(ctx.owner)).catch(() => []);
-      const ownFound = own.map((item) => ownReference(ctx.baseUrl, ctx.owner, item));
+      const asOwn = (item: OwnItem) => ownReference(ctx.baseUrl, ctx.owner, item);
+      const none: OwnMatches = { sure: [], maybe: [] };
+      const matches = term && !collection ? await searchOwn(ctx, term).catch(() => none) : none;
+      const ownFound = (term || collection ? [...matches.sure, ...matches.maybe] : await ctx.own.list(ctx.owner).catch(() => [])).map(asOwn);
       if (!ctx.token() && !collection) {
         // No Cosmos login: the sheet still shows what this server stores.
         const offset = position?.o ?? 0;
@@ -512,11 +525,10 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
             keep = (reference) => ids.has(reference.id);
           }
           const searchCursor: SearchCursor | undefined = position ? { u: position.u ?? null, k: position.k ?? 0 } : undefined;
-          // The matches from other sites come first, on the first sheet only: the two sources do not share a cursor.
-          // They take their places from the count, and leave one place or more for Cosmos.
-          const ownShare = position ? [] : ownFound.slice(0, Math.min(PER_SHEET, want - 1));
-          const result = await pagedSearch({ query: term, limit: want - ownShare.length, cursor: searchCursor, userId: ctx.cosmos?.id, token, keep });
-          const found = [...ownShare, ...result.references];
+          // The matches from other sites are on the first sheet only: the two sources do not share a cursor.
+          const { before, after, left } = aroundCosmos(position ? none : matches, want, PER_SHEET);
+          const result = await pagedSearch({ query: term, limit: left, cursor: searchCursor, userId: ctx.cosmos?.id, token, keep });
+          const found = [...before.map(asOwn), ...result.references, ...after.map(asOwn)];
           const inner = result.nextCursor ? decode<SearchCursor>(result.nextCursor, () => true) : undefined;
           const nextCursor = inner
             ? encode({ s: "vault", n: first + found.length, u: inner.u, k: inner.k, c: collectionId, q: queryKey(term) } satisfies SheetCursor)

@@ -20,7 +20,7 @@ import {
   type RawElement,
   type Reference,
 } from "./cosmos.js";
-import { historyContext, registerDesignTools, searchOwn, type DesignContext } from "./design.js";
+import { aroundCosmos, historyContext, registerDesignTools, searchOwn, type DesignContext } from "./design.js";
 import {
   compactText,
   DEFAULT_LIMIT,
@@ -33,7 +33,7 @@ import {
   referenceContent,
 } from "./mcp.js";
 
-import { toReference as ownReference, type OwnItem, type OwnVault } from "./ownvault.js";
+import { toReference as ownReference, type OwnItem, type OwnMatches, type OwnVault } from "./ownvault.js";
 
 export const RENEW_HINT = "Visit cosmos.so in Brave to renew the link.";
 /** For a vault with no Cosmos account: how to connect one. */
@@ -717,13 +717,16 @@ export function buildVaultServer(ctx: DesignContext): McpServer {
       const term = (query ?? "").trim();
       // References from other sites are in the first page of a search over the whole vault.
       const items = term && !collection && !cursor ? await ownItems().catch(() => []) : [];
-      const allOwnMatches = items.length ? (await searchOwn(ctx, term).catch(() => [])).filter((item) => !kind || item.kind === kind) : [];
-      const ownMatches = allOwnMatches.slice(0, OWN_MATCH_LIMIT).map(asOwn);
+      const matches: OwnMatches = { sure: [], maybe: [] };
+      if (items.length) {
+        const all = await searchOwn(ctx, term).catch(() => matches);
+        for (const part of ["sure", "maybe"] as const) matches[part] = all[part].filter((item) => !kind || item.kind === kind);
+      }
+      const allOwnMatches = [...matches.sure, ...matches.maybe];
+      const ownMatches = allOwnMatches.slice(0, limit ?? DEFAULT_LIMIT).map(asOwn);
       // The two sources rank in different ways, so they do not share a cursor. The rest is named, not hidden.
-      const ownRest =
-        allOwnMatches.length > ownMatches.length
-          ? `\n\n${allOwnMatches.length - ownMatches.length} more references from other sites match. Use more exact words to find them.`
-          : "";
+      const ownRest = (shown: number) =>
+        allOwnMatches.length > shown ? `\n\n${allOwnMatches.length - shown} more references from other sites can match. Use more exact words to find them.` : "";
       if (!ctx.token() && !collection) {
         try {
           if (!term) {
@@ -742,7 +745,7 @@ export function buildVaultServer(ctx: DesignContext): McpServer {
                 ? EMPTY
                 : `No references from other sites match "${term}". Try other words, or call list_references.`
               : `${ownMatches.length} references for "${term}", best match first. Call get_reference with an id to see one.\n\n${(await contextual(ownMatches, compactText))}`) +
-            `${ownRest}${noCosmos}${describeNote(items)}`;
+            `${ownRest(ownMatches.length)}${noCosmos}${describeNote(items)}`;
           return { content: [{ type: "text", text }], structuredContent: { query: term, returned: ownMatches.length, nextCursor: null, references: ownMatches } };
         } catch (error) {
           return failure(error, "search the references");
@@ -775,21 +778,22 @@ export function buildVaultServer(ctx: DesignContext): McpServer {
           keep = (reference) => ids.has(reference.id);
           scope = `the collection "${found.name}"`;
         }
+        const { before, after, left } = aroundCosmos(matches, limit ?? DEFAULT_LIMIT, OWN_MATCH_LIMIT);
         const result = await pagedSearch({
           query: term,
           kind,
-          limit: limit ?? DEFAULT_LIMIT,
+          limit: left,
           cursor: position,
           userId: ctx.cosmos?.id,
           token,
           keep,
         });
-        const found: Reference[] = [...ownMatches, ...result.references];
+        const found: Reference[] = [...before.map(asOwn), ...result.references, ...after.map(asOwn)];
         let text =
           found.length === 0
             ? `No references in ${scope} match "${term}". Try other words, or call list_references.`
-            : `${found.length} references in ${scope} for "${term}", best match first${ownMatches.length ? " (the references from other sites come first)" : ""}. Call get_reference with an id to see one.\n\n${(await contextual(found, compactText))}`;
-        text += ownRest;
+            : `${found.length} references in ${scope} for "${term}", best match first${after.length ? ` (the last ${after.length === 1 ? "one is" : `${after.length} are`} from other sites and may not fit)` : ""}. Call get_reference with an id to see one.\n\n${(await contextual(found, compactText))}`;
+        text += ownRest(before.length + after.length);
         if (result.nextCursor) text += `\n\nnextCursor: ${result.nextCursor}`;
         text += describeNote(items);
         return {

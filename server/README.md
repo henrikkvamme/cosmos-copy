@@ -352,11 +352,14 @@ A search becomes numbers of the same sort, and the closest pictures come first. 
 looks at the pictures that it has not looked at yet.
 
 The model runs in its own process (`src/understand-worker.ts`), which starts on the first question, takes
-up to about 600 MB of memory and ends after 3 quiet minutes. On 110 test pictures of 11 kinds, 91 got the right
-kind, 5 a wrong one and 14 none.
+up to about 600 MB of memory and ends after 3 quiet minutes. On 110 test pictures of 11 kinds, 81 got the right
+kind, 2 a wrong one and 27 none. A picture without a kind is still found.
 
-After a change to the kinds in `src/understand.ts`, run `node scripts/understand-kinds.mjs`. After a
-change of the model, also raise `LOOK_VERSION`.
+Cosmos gives no scores, so in a search over both, the sure matches go before the Cosmos results and the
+unsure ones after them.
+
+After a change to the kinds in `src/understand.ts`, run `node scripts/understand-kinds.mjs`. After that, or
+a change of the model, raise `LOOK_VERSION`: the server then looks at every picture again.
 
 ## Run
 
