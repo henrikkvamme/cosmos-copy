@@ -31,6 +31,7 @@ import {
   parseId,
   isOwnId,
   referenceContent,
+  textOnly,
 } from "./mcp.js";
 
 import { toReference as ownReference, type OwnItem, type OwnMatches, type OwnVault } from "./ownvault.js";
@@ -417,6 +418,8 @@ function decodeSearchCursor(cursor: string): SearchCursor | undefined {
   return decode<SearchCursor>(cursor, (v) => (v.u === null || typeof v.u === "string") && isCount(v.k));
 }
 
+const EMPTY_RETRY_MS = 500;
+
 /**
  * Runs searchElements page by page until `limit` references pass the filter. The cursor marks the
  * upstream page and the position in it, so no result is skipped between calls.
@@ -435,14 +438,22 @@ export async function pagedSearch(options: {
   let skip = options.cursor?.k ?? 0;
   let count: number | undefined;
   for (let page = 0; page < MAX_SEARCH_PAGES; page++) {
-    const result = await searchElements({
-      searchTerm: options.query,
-      userId: options.userId,
-      kind: options.kind,
-      pageSize: SEARCH_PAGE_SIZE,
-      cursor: upstream ?? undefined,
-      token: options.token,
-    });
+    const read = () =>
+      searchElements({
+        searchTerm: options.query,
+        userId: options.userId,
+        kind: options.kind,
+        pageSize: SEARCH_PAGE_SIZE,
+        cursor: upstream ?? undefined,
+        token: options.token,
+      });
+    let result = await read();
+    // Cosmos ranks all elements by meaning, so an empty first page is mostly a fault there. Once it
+    // gave one for a search that had results a moment later. Ask again before the answer is "nothing".
+    if (page === 0 && !options.cursor && result.references.length === 0 && !result.nextCursor) {
+      await new Promise((resolve) => setTimeout(resolve, EMPTY_RETRY_MS));
+      result = await read();
+    }
     count ??= result.count;
     const items = result.references;
     for (let index = skip; index < items.length; index++) {
@@ -531,7 +542,7 @@ export function buildVaultInstructions(cosmos: VaultContext["cosmos"]): string {
 
 export function buildVaultServer(ctx: DesignContext): McpServer {
   const who = personName(ctx);
-  const server = new McpServer({ name: "cosmos-vault", version: "0.3.0" }, { instructions: buildVaultInstructions(ctx.cosmos) });
+  const server = textOnly(new McpServer({ name: "cosmos-vault", version: "0.3.0" }, { instructions: buildVaultInstructions(ctx.cosmos) }));
   /** Renders references with what the history says about each one. */
   const contextual = async <R extends Reference>(references: R[], render: (reference: R) => string): Promise<string> => {
     const used = await historyContext(ctx);

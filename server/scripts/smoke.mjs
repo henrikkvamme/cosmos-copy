@@ -54,6 +54,7 @@ async function startServer() {
     cwd: SERVER_DIR,
     env: {
       ...process.env,
+      MCP_STRUCTURED: "1",
       PORT: String(port),
       DATA_DIR: dataDir,
       COSMOS_GRAPHQL_URL: fake.url,

@@ -37,12 +37,12 @@ const dataDir = await mkdtemp(join(tmpdir(), "tasteref-understand-"));
 const itemsFile = join(dataDir, "vault", OWNER, "items.json");
 const items = async () => JSON.parse(await readFile(itemsFile, "utf8")).items;
 
-async function startServer(modelDir) {
+async function startServer(modelDir, env = {}) {
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ["dist/index.js"], {
     cwd: SERVER_DIR,
-    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, COSMOS_GRAPHQL_URL: fake.url, TRUST_PROXY: "0", VAULT_MIN_FREE_GB: "0", MODEL_DIR: modelDir },
+    env: { ...process.env, MCP_STRUCTURED: "1", PORT: String(port), DATA_DIR: dataDir, COSMOS_GRAPHQL_URL: fake.url, TRUST_PROXY: "0", VAULT_MIN_FREE_GB: "0", MODEL_DIR: modelDir, ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout.on("data", (chunk) => (output += chunk));
@@ -109,6 +109,27 @@ await main(
       await fetch(`${base}/vault/upload`, { method: "POST", headers: { "x-device-key": key, "x-username": "henrikkvamme", "x-meta": meta, "content-type": "application/octet-stream" }, body: PICTURES.dashboard });
       await call("note_references", { task: "Warehouse planner", pasted: [`tasteref ${again}-${checkDigits(again)}`] });
       check("a task noted with the id of a second copy finds it", (await call("search_references", { query: "warehouse" })).ids.join() === ids.dashboard);
+    } finally {
+      await stop();
+    }
+
+    // ---- The answer as an agent gets it. Claude Code shows the structured copy and drops the text ----
+    stop = await startServer(join(dataDir, "none"), { MCP_STRUCTURED: "" });
+    try {
+      const call = await connect();
+      const found = await call("search_references", { query: "bakery" });
+      check("a result has text only", found.structuredContent === undefined && found.text.includes(ids.logo), found);
+      check("the text says what it was used for", found.text.includes("bakery") || found.text.includes("monogram"), found.text);
+      const noted = await call("note_references", { task: "Identity for a bakery", pasted: [`tasteref ${ids.logo}-${checkDigits(ids.logo)}`] });
+      check("the next steps reach the agent", noted.structuredContent === undefined && noted.text.includes("Next steps:"), noted.text);
+      const picture = await call("get_reference", { id: ids.logo });
+      check("a picture comes with its text", picture.structuredContent === undefined && picture.content.some((c) => c.type === "image") && picture.text.includes(ids.logo), picture.text);
+
+      fake.state.emptySearches = 1;
+      const retried = await call("search_references", { query: "shimmer" });
+      check("an empty answer of Cosmos is asked again", retried.text.includes("[900014]"), retried.text);
+      const nothing = await call("search_references", { query: "zeppelin" });
+      check("a search with no result still ends", !nothing.isError && /match "zeppelin"/.test(nothing.text), nothing.text);
     } finally {
       await stop();
     }

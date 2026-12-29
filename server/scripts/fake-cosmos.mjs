@@ -85,7 +85,8 @@ export function createState(now = Date.now()) {
     { id: 2003, ownerId: 1711980257, name: "Loaders", slug: "loaders", isPrivate: true, parentId: 2001, connections: connections([[900014, 15]]) },
     { id: 3001, ownerId: 42, name: "Other stuff", slug: "other-stuff", isPrivate: true, parentId: null, connections: connections([[900007, 1]]) },
   ];
-  return { users, clusters, elements, revoked: new Set() };
+  // emptySearches: the number of searches that give nothing, like a fault at Cosmos.
+  return { users, clusters, elements, revoked: new Set(), emptySearches: 0 };
 }
 
 const authError = (status = 401) => ({
@@ -143,7 +144,8 @@ function answer(state, op, variables, user) {
     case "CosmosMcpSearchElements": {
       if (variables.userId == null || Number(variables.userId) !== user.id) return forbidden();
       const term = String(variables.searchTerm ?? "").toLowerCase().trim();
-      if (!term) return ok({ searchElements: { results: [], meta: { nextPageCursor: null, count: 0 } } });
+      const empty = state.emptySearches > 0 && state.emptySearches--;
+      if (!term || empty) return ok({ searchElements: { results: [], meta: { nextPageCursor: null, count: 0 } } });
       const ids = new Set(state.clusters.filter((c) => c.ownerId === user.id).flatMap((c) => c.connections.map((x) => x.elementId)));
       const words = term.split(/\s+/);
       let found = [...ids].map((id) => state.elements.get(id)).filter((e) => words.some((w) => e.generatedCaption.text.includes(w)));
