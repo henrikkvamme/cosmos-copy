@@ -19,8 +19,10 @@
     "@better-auth/cimd": "^1.7.26",
     "@better-auth/mcp": "^1.7.26",
     "@better-auth/oauth-provider": "^1.7.26",
+    "@huggingface/tokenizers": "^0.3.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "better-auth": "^1.7.26",
+    "onnxruntime-node": "^1.31.1",
     "sharp": "^0.35.5",
     "zod": "^4.6.7"
   },

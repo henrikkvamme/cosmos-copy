@@ -2,10 +2,16 @@
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+# The model code needs no graphics card files.
+RUN ONNXRUNTIME_NODE_INSTALL=skip npm ci
 COPY tsconfig.json ./
 COPY src ./src
-RUN npm run build && npm prune --omit=dev
+RUN npm run build && npm prune --omit=dev && rm -rf node_modules/onnxruntime-node/bin/*/win32 node_modules/onnxruntime-node/bin/*/darwin
+
+# The picture model of the vault, 213 MB, checked by its hashes. Its layer changes only with the script.
+FROM node:24-bookworm-slim AS model
+COPY scripts/get-model.mjs /get-model.mjs
+RUN node /get-model.mjs /model
 
 FROM node:24-bookworm-slim
 # ffmpeg makes the still image of a saved video.
@@ -14,6 +20,7 @@ ENV NODE_ENV=production PORT=3000 DATA_DIR=/data
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
+COPY --from=model /model ./model
 COPY --from=build /app/dist ./dist
 COPY pages ./pages
 # Linked accounts (links.json), the sign-in database (auth.db), pick sessions, variant screenshots and the pick history, all mode 600. Mount a named volume here. A new named volume takes the

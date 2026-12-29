@@ -115,7 +115,7 @@ Vault, design flow (the server instructions give the agent the order):
   context with each reference, so the next design task reads it. A call updates the newest history
   entry of the same task when it is younger than 7 days; otherwise it adds a new entry.
 - `clear_pick_history { task? }`: deletes the pick history of one task, or all of it.
-- `describe_references` with `{ references: [{ id, description, tags? }] }`: store a description and optional tags for references from other sites that have no description. The agent inspects the references first. The server calls no AI model. `search_references` matches words in the description, tags, page title, site, and alt text.
+- `describe_references` with `{ references: [{ id, description, tags? }] }`: store a description and optional tags for references from other sites that have no description. The agent inspects the references first. `note_references` takes the same in `seen`, for an image that the user pasted, and never replaces a description. `search_references` ranks these references by what the picture shows (see [What a picture shows](#what-a-picture-shows)) and by the words in the description, tags, page title, site, alt text and the tasks the user chose them for.
 
 Without a connected Cosmos account, the tools work on the saved references, and a tool that needs
 Cosmos says how to connect it. When the Cosmos token is missing, expired or refused, a tool that needs
@@ -272,6 +272,7 @@ The table `PAGES` in `src/account.ts` lists the pages and `ASSETS` their files. 
 | `VAULT_LIMIT_OVERRIDES` | empty | Other limits: `<owner id>=<MB>`, separated by commas. |
 | `VAULT_MIN_FREE_GB` | `20` | Nothing is saved while the disk of `DATA_DIR` has less free. `/copy` still answers with the picture. The log says `vault_disk_low` once. |
 | `VAULT_FFMPEG_THREADS` | `2` | Threads of the one video job. |
+| `MODEL_DIR` | `model` next to `dist` | The picture model. `node scripts/get-model.mjs` gets it (213 MB); the Docker image has it. Without it, search matches words only. |
 | `FFMPEG_PATH` | `ffmpeg` | The ffmpeg program. The Docker image has it. |
 | `UPLOAD_RATE_LIMIT` | `300` | `/vault/upload` requests of one account in an hour. |
 | `COPY_RATE_LIMIT` | `300` | `/copy` requests of one browser in an hour. |
@@ -342,6 +343,21 @@ Do not add this volume to backups: it holds the tokens. Losing it loses the pick
 sign-ins and the grants: each person must link and sign in again. When `/data` is not writable, the server still serves the public endpoint and logs
 `store_unwritable`, and `/link` answers 503.
 
+## What a picture shows
+
+After a save has answered, the server looks at the picture (of a video: its still image) with SigLIP, a
+small open model that runs here. No picture goes to another company. It stores 768 bytes per picture in
+`vault/<owner id>/look/` and, when the model is sure, a kind such as `logo` or `web page` in `items.json`.
+A search becomes numbers of the same sort, and the closest pictures come first. At a start the server
+looks at the pictures that it has not looked at yet.
+
+The model runs in its own process (`src/understand-worker.ts`), which starts on the first question, takes
+up to about 600 MB of memory and ends after 3 quiet minutes. On 110 test pictures of 11 kinds, 91 got the right
+kind, 5 a wrong one and 14 none.
+
+After a change to the kinds in `src/understand.ts`, run `node scripts/understand-kinds.mjs`. After a
+change of the model, also raise `LOOK_VERSION`.
+
 ## Run
 
 ```sh
@@ -376,6 +392,7 @@ smoke-device` runs one of them after a build. The video checks need `ffmpeg` and
 | `smoke-device` | `/device`, `/copy`, `/link`, `/unlink`, the vault without Cosmos, a full vault, a low disk, the log. |
 | `smoke-download` | The addresses that `/copy` may reach, DNS rebinding, redirects. |
 | `smoke-compress` | Smaller copies, video jobs, restarts, the limit with saves at the same time. |
+| `smoke-understand` | What the vault sees in a picture, search by it, and the process of the model. Without the model it checks the words only. |
 | `smoke-allow` | The one-click permission and each way to misuse it, `pages/extension.js`. |
 
 The tests start a fake Cosmos (`scripts/fake-cosmos.mjs`) and the built server with `COSMOS_GRAPHQL_URL`

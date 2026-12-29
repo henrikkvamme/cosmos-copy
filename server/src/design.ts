@@ -11,7 +11,7 @@ import { z } from "zod";
 import { CosmosError, getElement, getElementWithToken, type Reference } from "./cosmos.js";
 import { loadVisual } from "./image.js";
 import { errorResult, isOwnId, parseFileName, parseId, parseLabel } from "./mcp.js";
-import { matchScore, OWN_THUMB_URL, toReference as ownReference } from "./ownvault.js";
+import { OWN_THUMB_URL, toReference as ownReference, type OwnItem } from "./ownvault.js";
 import {
   ID_PATTERN,
   MAX_CANDIDATES,
@@ -245,6 +245,17 @@ export async function historyContext(ctx: DesignContext): Promise<(id: string) =
   };
 }
 
+/** Searches the references from other sites, also by the tasks that the user chose them for. */
+export async function searchOwn(ctx: DesignContext, term: string): Promise<OwnItem[]> {
+  const tasks = new Map<string, string>();
+  for (const entry of await ctx.picks.history(ctx.owner).catch(() => [])) {
+    for (const item of entry.picked) {
+      if (isOwnId(item.id)) tasks.set(item.id, [tasks.get(item.id), entry.task, item.use?.liked, item.use?.how].filter(Boolean).join(" "));
+    }
+  }
+  return ctx.own.search(ctx.owner, term, tasks);
+}
+
 export function registerDesignTools(server: McpServer, ctx: DesignContext, withToken: WithToken): void {
   const mine = (owner: string) => owner === ctx.owner;
 
@@ -465,10 +476,8 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       }
 
       // The references from other sites, in the whole vault only: a collection is a Cosmos collection.
-      const ownAll = collection ? [] : await ctx.own.list(ctx.owner).catch(() => []);
-      const ownFound = (term ? ownAll.map((item) => ({ item, score: matchScore(item, term) })).filter((m) => m.score > 0).sort((a, b) => b.score - a.score).map((m) => m.item) : ownAll).map((item) =>
-        ownReference(ctx.baseUrl, ctx.owner, item),
-      );
+      const own = collection ? [] : await (term ? searchOwn(ctx, term) : ctx.own.list(ctx.owner)).catch(() => []);
+      const ownFound = own.map((item) => ownReference(ctx.baseUrl, ctx.owner, item));
       if (!ctx.token() && !collection) {
         // No Cosmos login: the sheet still shows what this server stores.
         const offset = position?.o ?? 0;
@@ -880,7 +889,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
         'note_references" (a reference id and two check digits). The user copied that image from Cosmos as a reference for the task. Give the ' +
         'labels in pasted. Call it also when the user attached a file with a name such as "cosmos-1277394779.mp4" (a video has no strip): give ' +
         "the file name in pasted. The call returns at once and does not wait for the user. It records the references as their picks, so no picker is " +
-        "needed, and it returns the next steps. The strip is not part of the design. " +
+        "needed, and it returns the next steps. The strip is not part of the design. Say in seen what each pasted image shows. " +
         "Call it also, without a question to the user, to record the context of references: in used when you build from a reference (why the " +
         "user chose it, which parts they like, how the design uses it, what changed), and in rejected when the user does not want a reference, " +
         "did not like what came of it, or when it was not used in the end. The next design task reads this from the history.",
@@ -893,6 +902,21 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
             'The labels on the strips of the pasted images, read digit by digit, such as "1850854004-65". The check digits are required. ' +
               'For an attached file without a strip, its name, such as "cosmos-1277394779.mp4".',
           ),
+        seen: z
+          .preprocess(
+            oneAsList,
+            z
+              .array(
+                z.object({
+                  id: refSchema,
+                  description: z.string().min(10).max(600).describe("1 or 2 sentences: what it is (a logo, a landing page, a poster) and its visual style."),
+                  tags: z.array(z.string().min(1).max(40)).max(20).optional().describe('5 to 12 search words, such as "logo", "monogram", "geometric".'),
+                }),
+              )
+              .max(MAX_NOTED),
+          )
+          .optional()
+          .describe("What each pasted image shows, as you see it in the chat. It makes the reference easy to find for a later task of the same kind. Give it for each label that starts with tasteref."),
         project: z.string().min(1).max(80).optional().describe('The app or repository the task is for, such as "zug-web". Use the same name each time.'),
         used: z
           .preprocess(
@@ -932,7 +956,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async ({ task, project, pasted = [], used = [], rejected = [] }) => {
+    async ({ task, project, pasted = [], seen = [], used = [], rejected = [] }) => {
       if (pasted.length === 0 && used.length === 0 && rejected.length === 0) {
         return errorResult('Nothing was recorded: give the labels in "pasted", used references in "used", passed references in "rejected", or more than one. Example: {"task": "Travel app home screen", "pasted": ["1850854004-65"]}.');
       }
@@ -1030,6 +1054,11 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       } catch (error) {
         ctx.log({ level: "error", event: "history_write_failed", error: (error as Error).message });
         return errorResult("The server could not store this. Try again later.");
+      }
+      // An extra: a label that is wrong here, or a description that exists, must not fail the call.
+      for (const entry of seen) {
+        const id = anyId(entry.id);
+        if (id && isOwnId(id) && items.get(id)) await ctx.own.describe(ctx.owner, id, entry.description, entry.tags ?? [], true).catch(() => false);
       }
       ctx.log({ event: "references_noted", pasted: picks.length, used: usedItems.length, rejected: passedItems.length });
 
