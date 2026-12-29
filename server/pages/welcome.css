@@ -49,14 +49,15 @@ h1 { font-size: clamp(40px, 5vw, 72px); }
   min-height: 44px;
   background: none;
   padding: 0;
+}
+.link, #view p a, .links a {
   color: #c1c1c7;
   text-decoration: underline;
   text-decoration-color: #55555d;
   text-underline-offset: 4px;
 }
-.link:hover, .links a:hover { color: var(--text); text-decoration-color: var(--accent); }
+.link:hover, #view p a:hover, .links a:hover { color: var(--text); text-decoration-color: var(--accent); }
 .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 28px; margin-top: 24px; }
-.links span { margin-left: 4px; color: #9999a2; }
 textarea {
   font: inherit;
   font-size: 15px;

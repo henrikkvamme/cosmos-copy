@@ -85,8 +85,12 @@
     return node;
   }
 
+  // Pages that show pictures without a login. Keep equal to welcome.html.
+  const site = (href, name) => el("a", { href, target: "_blank", rel: "noopener" }, name);
+
   function empty() {
-    say("No references yet", `Hover an image or video on any site and press ${/Mac/.test(navigator.userAgent) ? "⌥⇧C" : "Alt+C"}. TasteRef copies it and saves it here.`);
+    say("No references yet", `Hover an image or video on any site and press ${/Mac/.test(navigator.userAgent) ? "⌥⇧C" : "Alt+C"}. TasteRef copies it and saves it here.`,
+      el("p", {}, "Find references on ", site("https://www.cosmos.so/explore", "Cosmos"), ", ", site("https://www.pinterest.com/ideas/", "Pinterest"), " or ", site("https://icon.museum/", "Icon\u00a0Museum"), "."));
   }
 
   function skeletons(n) {
