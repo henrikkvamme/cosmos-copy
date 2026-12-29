@@ -22,6 +22,7 @@
   // Copy starts with the centre print. Copying another borrows the previous
   // image treatment. The demo never writes to the clipboard or the vault.
   const sequence = ["mountain", "apple", "linear", "stripe", "teenage"];
+  const fonts = { apple: "Hanken Grotesk", stripe: "Instrument Sans", linear: "Inter", teenage: "Space Grotesk" };
   let current = null;
   let requested = null;
   let revision = 0;
@@ -49,18 +50,25 @@
       clearTimeout(feedback);
       releaseKeys();
     }
-    // Load the second face only when its print is requested, before taking
+    // Load a face only when its print is requested, before taking
     // either snapshot. A newer interaction always takes precedence.
-    if (print?.dataset.print === "linear") {
-      await document.fonts.load('510 64px "Inter"').catch(() => {});
+    const family = fonts[print?.dataset.print];
+    if (family) {
+      await document.fonts.load('500 64px "' + family + '"').catch(() => {});
       if (token !== revision) return;
     }
-    const box = origin.getBoundingClientRect();
+    const sheet = origin.querySelector(".sheet");
+    const box = (sheet ?? origin).getBoundingClientRect();
+    for (const item of prints) item.toggleAttribute("data-front", origin === item);
     const zoom = origin === mountain && box.top >= 0 && box.bottom <= innerHeight;
     root.toggleAttribute("data-zoom", zoom);
     if (zoom) {
       const width = Math.max(innerWidth * 1.06, innerWidth > 740 ? Math.min(innerHeight * 1.1, 1500) : innerHeight * .76);
       root.style.setProperty("--ratio", Math.max(box.width, box.height * 1632 / 1216) / width);
+    }
+    if (zoom && !print) {
+      const film = ridge.querySelector(".film").getBoundingClientRect();
+      root.style.setProperty("--summit", film.top + film.height * .57 + "px");
     }
     const x = Math.max(0, Math.min(innerWidth, box.left + box.width / 2));
     const y = Math.max(0, Math.min(innerHeight, box.top + box.height * (zoom ? .57 : .5)));
@@ -71,24 +79,33 @@
     root.toggleAttribute("data-return", !print);
     function apply() {
       if (token !== revision) return;
+      root.toggleAttribute("data-moving", !still.matches && !!document.startViewTransition);
       current = print;
+      for (const item of prints) lower(item);
       if (print) root.dataset.look = print.dataset.print;
       else delete root.dataset.look;
+      if (zoom && print) {
+        const film = ridge.querySelector(".film").getBoundingClientRect();
+        root.style.setProperty("--summit", film.top + film.height * .57 + "px");
+      }
       if (print && previous && previous !== print) root.dataset.binding = previous.dataset.print;
       else delete root.dataset.binding;
       if (!print && document.activeElement === reset) keys.focus({ preventScroll: true });
       reset.hidden = !print;
+      if (print) reset.querySelector("img").src = print.querySelector("img").src;
       const source = print ?? defaultPrint;
       const image = source.querySelector("img");
       const preview = attachment.querySelector("img");
       preview.src = image.src;
       preview.alt = image.alt;
-      attachment.querySelector("span").textContent = source.dataset.id;
+      attachment.querySelector(".strip").textContent = "tasteref " + source.dataset.id + " · call note_references";
       drawTicket();
       syncFilms();
       requestDrift();
-      for (const item of prints) item.setAttribute("aria-pressed", String(item === print));
-      mountain.setAttribute("aria-label", print === mountain ? "Reset mountain demo" : "Copy the mountain film");
+      for (const item of prints) {
+        item.setAttribute("aria-pressed", String(item === print));
+        item.setAttribute("aria-label", item === print ? "Reset to plain" : "Copy " + item.querySelector("img").alt);
+      }
       status.textContent = print ? "Demo styled from " + print.querySelector("img").alt : "Demo reset.";
       document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--paper").trim();
     }
@@ -102,17 +119,43 @@
       });
       change.finished.then(() => {
         if (change !== transition) return;
+        root.removeAttribute("data-moving");
         transition = null;
         automatic = false;
       });
     }
   }
 
+  function lower(print) {
+    for (const prop of ["--hx", "--hy", "--gain"]) print.style.removeProperty(prop);
+  }
   for (const print of prints) {
     print.disabled = false;
     print.setAttribute("aria-label", "Copy " + print.querySelector("img").alt);
     print.setAttribute("aria-pressed", "false");
-    print.insertAdjacentHTML("beforeend", '<svg aria-hidden="true"><use href="#copy"/></svg>');
+    // Only the paper moves. Clamp the enlarged preview inside the viewport
+    // and leave its hit area where the visitor first pointed.
+    function lift() {
+      if (transition || print === current || innerWidth <= 740) return;
+      const rect = print.getBoundingClientRect();
+      if (print === mountain) {
+        print.style.setProperty("--hy", "-9px");
+        print.style.setProperty("--gain", "1.03");
+        return;
+      }
+      const room = innerHeight - keys.getBoundingClientRect().bottom - 32;
+      const width = Math.min(646, innerWidth * .62, innerHeight * .87, Math.max(rect.width, room * 1.6));
+      const x = rect.x + rect.width / 2;
+      const y = rect.y + rect.height / 2;
+      const clamp = (point, limit, half) => Math.min(limit - half - 18, Math.max(half + 18, point));
+      print.style.setProperty("--hx", clamp(x, innerWidth, width / 2) - x + "px");
+      print.style.setProperty("--hy", clamp(y, innerHeight, width / 3.2) - y + "px");
+      print.style.setProperty("--gain", Math.max(1, width / rect.width));
+    }
+    print.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") lift(); });
+    print.addEventListener("focus", () => { if (print.matches(":focus-visible")) lift(); });
+    print.addEventListener("pointerleave", () => lower(print));
+    print.addEventListener("blur", () => lower(print));
     print.addEventListener("click", () => develop(print === requested ? null : print));
   }
   // Chromium sends clicks on a view-transition snapshot to the document
@@ -264,6 +307,7 @@
   let frame, x = 0, y = 0, tx = 0, ty = 0;
   function drift() {
     frame = 0;
+    root.toggleAttribute("data-scrolled", scrollY > 24);
     if (still.matches || root.dataset.look !== "mountain") return;
     x += (tx - x) * .1;
     y += (ty - y) * .1;
@@ -277,7 +321,7 @@
     if (Math.abs(tx - x) + Math.abs(ty - y) > .005) requestDrift();
   }
   function requestDrift() {
-    if (!frame && root.dataset.look === "mountain") frame = requestAnimationFrame(drift);
+    if (!frame) frame = requestAnimationFrame(drift);
   }
   addEventListener("scroll", requestDrift, { passive: true });
   addEventListener("pointermove", event => {
@@ -301,11 +345,18 @@
       for (const animation of node.getAnimations()) animation.cancel();
       node.animate([from, to], { duration, delay: start, fill: "backwards", easing: ease });
     }
-    draw(".attachment", { opacity: 0, transform: "translate(-40%, 12%) rotate(-12deg) scale(.8)" }, { opacity: 1, transform: "none" }, 0, 480);
-    draw(".prompt p", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }, 140, 470);
-    draw(".ticket", { clipPath: "inset(0 100% 0 0 round 2cqw)" }, { clipPath: "inset(0 round 2cqw)" }, 430, 640);
-    draw(".art", { opacity: 0, transform: "scale(1.13)" }, { opacity: 1, transform: "none" }, 510, 750);
+    const look = root.dataset.look;
     const entry = getComputedStyle(root).getPropertyValue("--type-entry");
+    const start = ({
+      linear: "inset(0 0 94% 0)", apple: "inset(12% 25% round 6cqw)",
+      stripe: "polygon(0 0, 0 0, 0 100%, 0 100%)", teenage: "inset(0 100% 0 0)"
+    })[look] ?? "inset(0 100% 0 0 round 2cqw)";
+    const end = look === "stripe" ? "polygon(0 0, 145% 0, 100% 100%, 0 100%)" : "inset(0 round 0)";
+    draw(".attachment", { opacity: 0, transform: entry }, { opacity: 1, transform: "none" }, 0, 440);
+    draw(".prompt p", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }, 140, 470);
+    draw(".flow", { opacity: 0, transform: "translateX(-20%)" }, { opacity: 1, transform: "none" }, 300, 360);
+    draw(".ticket", { clipPath: start }, { clipPath: end }, 430, 640);
+    draw(".art", { opacity: 0, transform: "scale(1.13)" }, { opacity: 1, transform: "none" }, 510, 750);
     for (const [i, part] of [".name", ".edition", ".event", ".stub"].entries()) {
       draw(part, { opacity: 0, transform: entry }, { opacity: 1, transform: "none" }, 640 + 85 * i, 460);
     }
