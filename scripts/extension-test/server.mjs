@@ -12,6 +12,7 @@ export async function startServer({ tls, assets }) {
     devices: new Map(), // key -> name
     copy: "ok", // ok | failed | slow | full
     connections: new Set(),
+    cosmos: { errors: [{ message: "fake Cosmos" }] }, // the answer of the GraphQL of Cosmos
   };
   const page = (body) => `<!doctype html><title>Test page</title><style>body{margin:0;background:#fff}img,video{display:block}</style>${body}`;
   const picture = (name, style) => `<img id="${name}" alt="A test picture" src="https://images.test/${name}.png" style="${style}">`;
@@ -69,7 +70,7 @@ export async function startServer({ tls, assets }) {
       // As on the web: no CORS for pictures, but the CDN of Cosmos has it.
       return res.writeHead(file ? 200 : 404, { "content-type": type, ...(host === "cdn.cosmos.so" ? { "access-control-allow-origin": "*" } : {}) }).end(file);
     }
-    if (path === "/api/graphql") return res.writeHead(200, { "content-type": "application/json" }).end('{"errors":[{"message":"fake Cosmos"}]}');
+    if (path === "/api/graphql") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(state.cosmos));
     const headers = { "content-type": "text/html" };
     if (host === "csp.test") headers["content-security-policy"] = "default-src 'none'; img-src *; style-src 'unsafe-inline'";
     if (host === "policy.test") headers["permissions-policy"] = "clipboard-write=()";

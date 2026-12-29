@@ -5,7 +5,7 @@ const NEW = "__new__";
 const $ = (id) => document.getElementById(id);
 const ask = async (message) => {
   const res = await chrome.runtime.sendMessage(message);
-  if (!res?.ok) throw new Error(res?.error ?? "No answer from the extension");
+  if (!res?.ok) throw Object.assign(new Error(res?.error ?? "No answer from the extension"), { code: res?.code });
   return res;
 };
 const status = (text, isError = false) => {
@@ -132,8 +132,14 @@ async function loadCosmos() {
     const { collections, current } = await ask({ type: "popup:collections" });
     fillCollections(collections, current);
     showCurrent(current);
+    $("cosmos-controls").hidden = false;
   } catch (err) {
     settingsLoaded = false;
+    if (err.code === "cosmos_signed_out") {
+      $("cosmos-controls").hidden = true;
+      $("renew").hidden = false;
+      return;
+    }
     status(`Could not reach Cosmos: ${err.message}`, true);
   }
 }

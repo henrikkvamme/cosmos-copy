@@ -12,6 +12,9 @@ const QUERIES = {
   searchClusters: "sha256:5bf09e7334f5cbb379c0733feaa82b8ed5c1e118842ea675545aa9b4360d28f6",
 };
 
+/** No session on cosmos.so. Not a fault: the login there ends by itself after some days. */
+const signedOut = () => Object.assign(new Error("Sign in to Cosmos first"), { code: "cosmos_signed_out" });
+
 async function graphql(documentId, variables = {}) {
   const res = await fetch("https://www.cosmos.so/api/graphql", {
     method: "POST",
@@ -20,6 +23,7 @@ async function graphql(documentId, variables = {}) {
     body: JSON.stringify({ documentId, variables }),
   });
   const body = await res.json().catch(() => ({}));
+  if (body.errors?.some((error) => error.extensions?.code === "AUTHENTICATION")) throw signedOut();
   if (!res.ok || body.errors?.length) {
     throw new Error(`Cosmos API: ${body.errors?.[0]?.message ?? `HTTP ${res.status}`}`);
   }
@@ -29,7 +33,7 @@ async function graphql(documentId, variables = {}) {
 let mePromise;
 function me() {
   mePromise ??= graphql(QUERIES.me).then((data) => {
-    if (!data?.me?.id) throw new Error("Sign in to Cosmos first");
+    if (!data?.me?.id) throw signedOut();
     return { id: data.me.id, username: data.me.username };
   });
   mePromise.catch(() => (mePromise = undefined));
