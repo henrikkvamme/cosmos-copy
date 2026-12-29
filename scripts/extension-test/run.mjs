@@ -320,7 +320,7 @@ const groups = {
       assert.equal(await other.run("typeof chrome === 'undefined' || !chrome.runtime?.sendMessage"), true);
       const ours = await browser.open("https://tasteref.henrikkvamme.no/welcome");
       const before = await send(ours, { type: "status" });
-      assert.deepEqual({ ...before, lastCopyAt: typeof before.lastCopyAt }, { ok: true, version: "4.0.1", connected: false, device: null, lastCopyAt: "number", shortcut: "Alt+C" });
+      assert.deepEqual({ ...before, lastCopyAt: typeof before.lastCopyAt }, { ok: true, version: "4.0.2", connected: false, device: null, lastCopyAt: "number", shortcut: "Alt+C" });
       assert.match((await send(ours, { type: "connect", code: "wrong" })).error, /used or too old/);
       await signIn(browser);
       const after = await send(ours, { type: "status" });
@@ -366,6 +366,23 @@ const groups = {
       assert.equal(text, "cosmos 1850854004-65 · call note_references");
       assert.deepEqual([picture.width, picture.height], [1200, 821]);
       assert.equal(server.calls("/copy")[0].body.save, false);
+    });
+    await test("no login on cosmos.so: the settings say so, and it is not an error", async () => {
+      for (const answer of [{ data: { me: null } }, { data: null, errors: [{ message: "You are unauthenticated.", extensions: { code: "AUTHENTICATION" } }] }]) {
+        server.state.cosmos = answer;
+        const page = await browser.open("https://plain.test/plain");
+        await browser.worker("chrome.action.openPopup()");
+        const popup = await browser.attach((t) => t.url.endsWith("/popup.html"));
+        await until("the gear", () => popup.run(`!!document.getElementById("gear").onclick`));
+        await popup.run(`document.getElementById("gear").click()`);
+        await until("the hint", () => popup.run(`document.querySelector("#renew a").checkVisibility()`));
+        await sleep(300);
+        assert.deepEqual(await popup.run(`[document.getElementById("status").textContent, document.getElementById("like").checkVisibility()]`), ["", false]);
+        await browser.screenshot(join(out, "cosmos-signed-out.png"));
+        await popup.run("window.close()").catch(() => {});
+        popup.close();
+        page.close();
+      }
     });
     await test("C on cosmos.so when our server has no picture: from the CDN of Cosmos", async () => {
       server.state.copy = "failed";

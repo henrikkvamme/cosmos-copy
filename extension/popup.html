@@ -67,20 +67,22 @@
           <button class="pill" id="connect-cosmos">Connect Cosmos</button>
         </div>
         <div id="cosmos-on" hidden>
-          <label class="row">
-            <span>Save to</span>
-            <select id="collection" disabled><option>Loading…</option></select>
-          </label>
-          <form class="row new" id="new-form" hidden>
-            <input id="new-name" type="text" placeholder="New collection name" spellcheck="false" />
-            <button class="small" type="submit">Create</button>
-          </form>
-          <label class="row">
-            <span>Like on Cosmos</span>
-            <input id="like" type="checkbox" role="switch" />
-          </label>
-          <a class="open" id="open" target="_blank" rel="noreferrer" hidden>Open collection on Cosmos</a>
-          <p class="hint renew" id="renew" hidden>Your agents cannot read Cosmos now. <a href="https://www.cosmos.so" target="_blank" rel="noreferrer">Sign in to cosmos.so</a> to renew it.</p>
+          <div id="cosmos-controls">
+            <label class="row">
+              <span>Save to</span>
+              <select id="collection" disabled><option>Loading…</option></select>
+            </label>
+            <form class="row new" id="new-form" hidden>
+              <input id="new-name" type="text" placeholder="New collection name" spellcheck="false" />
+              <button class="small" type="submit">Create</button>
+            </form>
+            <label class="row">
+              <span>Like on Cosmos</span>
+              <input id="like" type="checkbox" role="switch" />
+            </label>
+            <a class="open" id="open" target="_blank" rel="noreferrer" hidden>Open collection on Cosmos</a>
+          </div>
+          <p class="hint renew" id="renew" hidden>Your Cosmos login has ended. <a href="https://www.cosmos.so" target="_blank" rel="noreferrer">Open cosmos.so</a> to use it here again.</p>
         </div>
       </section>
       <button class="text-button" id="disconnect" hidden>Disconnect this browser</button>

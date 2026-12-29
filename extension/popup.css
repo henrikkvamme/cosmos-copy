@@ -74,7 +74,7 @@ input[role="switch"]:checked::after { transform: translateX(14px); }
 .shortcut:hover { background: var(--tint); }
 .open { align-self: flex-start; color: var(--ink-2); font-size: 13px; text-decoration: none; }
 .open:hover { color: var(--ink); text-decoration: underline; }
-.account, .cosmos, #cosmos-off, #cosmos-on { display: flex; flex-direction: column; gap: 10px; }
+.account, .cosmos, #cosmos-off, #cosmos-on, #cosmos-controls { display: flex; flex-direction: column; gap: 10px; }
 .cosmos { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
 .signed-out { display: flex; flex-direction: column; gap: 10px; }
 .signed-out .hint { margin: 0; }
@@ -91,7 +91,7 @@ h2 { margin: 0; font-size: 14px; font-weight: 500; }
 .pill.dark { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .pill:hover:not(:disabled) { opacity: .88; }
 .pill:disabled { opacity: .45; cursor: default; }
-.renew { color: oklch(0.55 0.19 27); }
+.renew { margin: 0; }
 .renew a { color: inherit; }
 .text-button { align-self: center; padding: 2px 6px; border: 0; background: transparent; color: var(--ink-2); font-size: 13px; }
 .text-button:hover { color: var(--ink); text-decoration: underline; }
