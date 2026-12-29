@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { SERVER_DIR } from "./lib.mjs";
 
 const AT_ONCE = 3;
-const all = ["smoke-compress", "smoke", "smoke-device", "smoke-vault", "smoke-auth", "smoke-allow", "smoke-download", "smoke-store"];
+const all = ["smoke-compress", "smoke", "smoke-device", "smoke-vault", "smoke-auth", "smoke-allow", "smoke-download", "smoke-store", "smoke-understand"];
 const names = process.argv.slice(2).length ? process.argv.slice(2).map((name) => name.replace(/^.*\/|\.mjs$/g, "")) : all;
 const queue = [...names];
 let failed = 0;
@@ -15,7 +15,7 @@ function run(name) {
   const started = Date.now();
   return new Promise((resolve) => {
     let output = "";
-    const child = spawn(process.execPath, [`scripts/${name}.mjs`], { cwd: SERVER_DIR, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [`scripts/${name}.mjs`], { cwd: SERVER_DIR, stdio: ["ignore", "pipe", "pipe"], env: name === "smoke-understand" ? process.env : { ...process.env, MODEL_DIR: "none" } });
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
     child.on("close", (code) => {

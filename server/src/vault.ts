@@ -20,7 +20,7 @@ import {
   type RawElement,
   type Reference,
 } from "./cosmos.js";
-import { historyContext, registerDesignTools, type DesignContext } from "./design.js";
+import { historyContext, registerDesignTools, searchOwn, type DesignContext } from "./design.js";
 import {
   compactText,
   DEFAULT_LIMIT,
@@ -33,7 +33,7 @@ import {
   referenceContent,
 } from "./mcp.js";
 
-import { matchScore, toReference as ownReference, type OwnItem, type OwnVault } from "./ownvault.js";
+import { toReference as ownReference, type OwnItem, type OwnVault } from "./ownvault.js";
 
 export const RENEW_HINT = "Visit cosmos.so in Brave to renew the link.";
 /** For a vault with no Cosmos account: how to connect one. */
@@ -491,21 +491,22 @@ export function buildVaultInstructions(cosmos: VaultContext["cosmos"]): string {
       ? `This server gives access to the reference vault of @${cosmos.username}: their Cosmos (cosmos.so) collections, private ones included, and the images and videos that they copied on other sites with TasteRef.`
       : "This server gives access to the reference vault of the user: the images and videos that they copied on any site with the TasteRef browser extension.",
     "The vault holds the user's saved design references: images and videos of UI, motion, layout, type and visual style that they saved as examples of what they like.",
-    "A reference from another site has an id such as t123456789012345. It has no description until an agent writes one: when a result says that references need a description, call describe_references, unless the user waits for an urgent answer.",
+    "A reference from another site has an id such as t123456789012345. Search finds it by what the picture shows, and better when an agent wrote what it is: do that in seen when you call note_references for a pasted image. When a result says that references need a description, call describe_references, unless the user waits for an urgent answer.",
     ...(cosmos
       ? [
           "Use search_references to find saved references by meaning, list_references to see the newest saves, and list_collections to see the collections.",
           "Use search_cosmos to find new references on all of Cosmos. Use save_reference only when the user asks you to save something.",
         ]
       : [
-          "Use search_references to find saved references by the words of their descriptions, and list_references to see the newest saves.",
+          "Use search_references to find saved references by what they show, and list_references to see the newest saves.",
           "Use search_cosmos to find new references on all of Cosmos (cosmos.so), a public library of design references. It needs no Cosmos account. list_collections and save_reference need one, and the user has not connected one: call them only when the user asks for their Cosmos collections, and the answer says how to connect it.",
         ]),
+    "When the user asks for something to be designed, such as a logo, an app icon or a landing page, look in the vault for references of that kind first: they saved them for this.",
     "The list and search tools return text only. Call get_reference with an id to see the image.",
     "",
     "First look at the images in the user's message. An image that they copied with TasteRef has a thin dark strip at its bottom edge with a label such as \"cosmos 1850854004-65 · call note_references\" or \"tasteref t123456789012345-42 · call note_references\": the reference id and two check digits. The strip is not part of the design.",
     "A file that they attached with a name such as \"cosmos-1277394779.mp4\" or \"tasteref-t123456789012345.mp4\" is also a reference they copied: a video has no strip, so give its file name in place of a label.",
-    "When a message has such images or files, call note_references with the task and the labels before you do other work. The call returns at once and needs no answer from the user, so make it also when they are away. The images are their picks: do not open a picker, and follow the steps in the result.",
+    "When a message has such images or files, call note_references with the task, the labels and what each image shows before you do other work. The call returns at once and needs no answer from the user, so make it also when they are away. The images are their picks: do not open a picker, and follow the steps in the result.",
     "",
     "Keep the context of each reference yourself, with no question to the user:",
     "- When you build from a reference, call note_references with the task, the project and the reference in used: why the user chose it, which parts of it they like, how the design uses it, and what changed.",
@@ -556,7 +557,8 @@ export function buildVaultServer(ctx: DesignContext): McpServer {
   const EMPTY = 'The vault is empty. The user fills it: when they copy an image or a video on any site with the TasteRef browser extension, it is saved here.';
   /** A line that asks the agent to describe the references that have no description. */
   function describeNote(items: OwnItem[]): string {
-    const open = items.filter((item) => !item.description).length;
+    // Search finds a picture that this server looked at, so it does not ask for a description of it.
+    const open = items.filter((item) => !item.description && !item.look).length;
     return open ? `\n\n${open} ${open === 1 ? "reference" : "references"} from other sites ${open === 1 ? "needs" : "need"} a description. Call describe_references to see them and write one.` : "";
   }
 
@@ -697,8 +699,8 @@ export function buildVaultServer(ctx: DesignContext): McpServer {
       title: "Search saved references",
       description:
         `Search the references ${who} saved on Cosmos or copied on other sites (the user's design references: UI, motion, layout, ` +
-        "type and visual style). Cosmos ranks its results by meaning, so describe what you look for in plain words, " +
-        'such as "dark dashboard with charts" or "playful onboarding animation". Use it when you need visual ' +
+        "type and visual style). It finds them by what the picture shows, so describe what you look for in plain English words, " +
+        'such as "logo", "dark dashboard with charts" or "playful onboarding animation". Use it when you need visual ' +
         'inspiration, or to find the reference the user mentioned ("like that reference I saved"). With no query it ' +
         "lists the newest saves. Give the nextCursor of a result as cursor to get more. The result is text only: " +
         "call get_reference with an id to see the image.",
@@ -713,15 +715,10 @@ export function buildVaultServer(ctx: DesignContext): McpServer {
     },
     async ({ query, collection, kind, cursor, limit }) => {
       const term = (query ?? "").trim();
-      // References from other sites: a word match on what the agent and the page said about them.
-      // They are in the first page of a search over the whole vault.
+      // References from other sites are in the first page of a search over the whole vault.
       const items = term && !collection && !cursor ? await ownItems().catch(() => []) : [];
-      const allOwnMatches = items
-        .filter((item) => !kind || item.kind === kind)
-        .map((item) => ({ item, score: matchScore(item, term) }))
-        .filter((match) => match.score > 0)
-        .sort((a, b) => b.score - a.score);
-      const ownMatches = allOwnMatches.slice(0, OWN_MATCH_LIMIT).map((match) => asOwn(match.item));
+      const allOwnMatches = items.length ? (await searchOwn(ctx, term).catch(() => [])).filter((item) => !kind || item.kind === kind) : [];
+      const ownMatches = allOwnMatches.slice(0, OWN_MATCH_LIMIT).map(asOwn);
       // The two sources rank in different ways, so they do not share a cursor. The rest is named, not hidden.
       const ownRest =
         allOwnMatches.length > ownMatches.length
@@ -923,7 +920,7 @@ export function buildVaultServer(ctx: DesignContext): McpServer {
     {
       title: "Describe references from other sites",
       description:
-        "A reference that the user copied on a site other than Cosmos has no description, so search cannot find it. " +
+        "A reference that the user copied on a site other than Cosmos has no description. Search finds it by what the picture shows, and better with a description. " +
         "This tool shows you up to 4 such references as images. Look at each one and call the tool again with a " +
         "description for each: the same call stores them and shows the next ones. Write 1 or 2 sentences on what it " +
         "shows and its visual style (layout, colour, type, mood), and 5 to 12 tags of one or two words. Describe only " +

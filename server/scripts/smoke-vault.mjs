@@ -41,7 +41,7 @@ let output = "";
 async function startServer(env = {}) {
   child = spawn(process.execPath, ["dist/index.js"], {
     cwd: SERVER_DIR,
-    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, COSMOS_GRAPHQL_URL: fake.url, TRUST_PROXY: "0", KEY_FAILURE_LIMIT: "50", VAULT_MIN_FREE_GB: "0", ...env },
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, COSMOS_GRAPHQL_URL: fake.url, TRUST_PROXY: "0", KEY_FAILURE_LIMIT: "50", VAULT_MIN_FREE_GB: "0", MODEL_DIR: "none", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout.on("data", (chunk) => (output += chunk));

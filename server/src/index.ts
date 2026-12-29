@@ -16,6 +16,7 @@
 //
 // Never log a token, a device key, a page id or the body of /link and /unlink.
 
+import { fileURLToPath } from "node:url";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -33,6 +34,7 @@ import { Pages } from "./pages.js";
 import { PickStore } from "./picks.js";
 import { clientIp, RateLimiter } from "./ratelimit.js";
 import { isExpired, jwtExpiry, LinkStore, TooManyDevicesError, UnknownDeviceError, type Account } from "./store.js";
+import { Understanding } from "./understand.js";
 import { buildVaultServer, fetchMe } from "./vault.js";
 import { VaultRoutes } from "./vaultroutes.js";
 
@@ -123,7 +125,9 @@ const pages = new Pages(picks, log);
 const landing = new Landing();
 /** The references that people copied. */
 const limits = readLimits(process.env, log);
-const ownVault = new OwnVault(DATA_DIR, log, limits, new DiskGuard(DATA_DIR, limits.minFreeBytes, log));
+const understanding = new Understanding(process.env.MODEL_DIR || fileURLToPath(new URL("../model", import.meta.url)), log);
+if (!understanding.ready) log({ event: "understand_off", reason: "no model files: run scripts/get-model.mjs" });
+const ownVault = new OwnVault(DATA_DIR, log, limits, new DiskGuard(DATA_DIR, limits.minFreeBytes, log), understanding);
 setLocalSource((url) => ownVault.thumbOfUrl(url));
 const vaultRoutes = new VaultRoutes(ownVault, store, keyFailureLimiter, log);
 const deviceRoutes = new DeviceRoutes(store, ownVault, () => auth, new Downloader(downloadOptions()), connectLimiter, keyFailureLimiter, log);
@@ -494,6 +498,7 @@ if (await picks.load(log, store.legacyOwners)) {
 }
 
 await ownVault.resumeJobs().then((found) => found && log({ event: "vault_jobs_resumed", jobs: found }));
+await ownVault.resumeLooks().then((found) => found && log({ event: "vault_looks_started", pictures: found }));
 
 const authEnv = { secret: process.env.BETTER_AUTH_SECRET ?? "", id: process.env.GOOGLE_CLIENT_ID ?? "", key: process.env.GOOGLE_CLIENT_SECRET ?? "" };
 if (PUBLIC_URL && authEnv.secret && ((authEnv.id && authEnv.key) || TEST_LOGIN)) {
@@ -534,6 +539,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
     log({ event: "shutdown", signal });
     ownVault.stopJobs();
+    understanding.stop();
     httpServer.close(() => process.exit(0));
     httpServer.closeAllConnections();
     setTimeout(() => process.exit(0), 3_000).unref();

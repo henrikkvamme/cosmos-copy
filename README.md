@@ -84,7 +84,7 @@ the clipboard. It takes about a minute. `OUT=<folder>` keeps the pictures.
 
 When your browser is connected, TasteRef saves every copy from sites other than Cosmos to your vault. You can switch this off in the extension popup. TasteRef never saves copies from private windows.
 
-Each copied image gets a thin strip with an ID so your agent knows which reference it is. Your agent writes the descriptions that search uses with your own subscription. The server calls no AI model.
+Each copied image gets a thin strip with an ID so your agent knows which reference it is. The server looks at each saved picture with a small model that runs on the server itself, so a search for "logo" finds your logos and no picture goes to an AI company. When you paste a picture, your agent also writes down what it shows and what you wanted it for.
 
 Limits are 25 MB per image (JPEG, PNG, WebP, GIF, AVIF), 50 MB per video (MP4, WebM, MOV), 5000 references, and 5 GB in total. View and delete references at https://tasteref.henrikkvamme.no/vault. Deleting your account deletes your vault.
 

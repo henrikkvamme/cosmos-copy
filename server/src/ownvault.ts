@@ -5,6 +5,7 @@
 //   DATA_DIR/vault/<owner>/items.json      the list, newest first
 //   DATA_DIR/vault/<owner>/media/<id>.<ext> the stored file
 //   DATA_DIR/vault/<owner>/thumb/<id>.jpg   a still image, long edge at most 1568 px
+//   DATA_DIR/vault/<owner>/look/<id>        what the picture shows, 768 bytes, see understand.ts
 //
 // The stored file is a smaller copy of what the user copied, see compress.ts, or the original when
 // that is smaller. A picture is made smaller before the save answers. A video and an animated picture
@@ -20,6 +21,7 @@ import { compressPicture, compressVideo, MAX_PIXELS } from "./compress.js";
 import type { Reference } from "./cosmos.js";
 import type { DiskGuard, VaultLimits } from "./limits.js";
 import { writeFileAtomic } from "./store.js";
+import { dot, KINDS, kindOf, LOOK_CLOSEST, LOOK_MIN, LOOK_VERSION, packVector, unpackVector, type Understanding } from "./understand.js";
 
 export const OWN_ID_PATTERN = /^t\d{15}$/;
 export const OWNER_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -88,6 +90,8 @@ export interface OwnItem {
   /** Written by an agent that looked at the image. */
   description?: string;
   tags?: string[];
+  /** This server looked at the picture (or the still image of the video): the version of the model, and the kind when it is sure, such as "logo". */
+  look?: { v: number; kind?: string };
   /** Ids of later copies of the same bytes. Their labels are in the user's clipboard, so they must resolve. */
   aliases?: string[];
   /** The name of the stored file in media/, when it is not `<id>.<ext>`. */
@@ -260,12 +264,17 @@ export class OwnVault {
   private readonly jobs: { owner: string; id: string }[] = [];
   private job: { owner: string; id: string; stop: AbortController } | undefined;
   private stopped = false;
+  private readonly toLook: { owner: string; id: string }[] = [];
+  private looking = false;
+  /** What the pictures of an owner show, read from look/ on the first search. */
+  private readonly looks = new Map<string, Map<string, Float32Array>>();
 
   constructor(
     dataDir: string,
     private readonly log: Log,
     private readonly limits: VaultLimits,
     private readonly disk: DiskGuard,
+    private readonly understanding?: Understanding,
   ) {
     this.root = join(dataDir, "vault");
   }
@@ -285,6 +294,10 @@ export class OwnVault {
 
   smallThumbPath(owner: string, item: OwnItem): string {
     return join(this.dir(owner), "thumb", `${item.id}.s.jpg`);
+  }
+
+  private lookPath(owner: string, id: string): string {
+    return join(this.dir(owner), "look", id);
   }
 
   /** A directory for uploads in progress, on the same volume as the vault so a rename is atomic. */
@@ -551,7 +564,97 @@ export class OwnVault {
     }
     this.files.set(owner, next);
     if (item.pending !== undefined) this.startJob(owner, item.id);
+    this.startLook(owner, item.id);
     return { item, existed: false };
+  }
+
+  // ---- What the pictures show. One picture at a time, after the save has answered ----
+
+  /** Looks at the pictures that nobody looked at yet: saved before this existed, or cut off by a restart. */
+  async resumeLooks(): Promise<number> {
+    if (!this.understanding?.ready) return 0;
+    let found = 0;
+    for (const entry of await readdir(this.root, { withFileTypes: true }).catch(() => [])) {
+      if (!entry.isDirectory() || !OWNER_PATTERN.test(entry.name)) continue;
+      const file = await this.load(entry.name).catch(() => undefined);
+      for (const item of file?.items ?? []) {
+        if (item.look?.v === LOOK_VERSION) continue;
+        found += 1;
+        this.startLook(entry.name, item.id);
+      }
+    }
+    return found;
+  }
+
+  private startLook(owner: string, id: string): void {
+    if (!this.understanding?.ready) return;
+    this.toLook.push({ owner, id });
+    if (!this.looking) void this.runLooks();
+  }
+
+  private async runLooks(): Promise<void> {
+    this.looking = true;
+    for (let next = this.toLook.shift(); next && !this.stopped; next = this.toLook.shift()) {
+      // A picture that fails is tried again after the next start of the server. The words still find it.
+      await this.look(next.owner, next.id).catch((error: unknown) => {
+        if (!this.stopped) this.log({ level: "error", event: "vault_look_failed", error: (error as Error).message.slice(0, 200) });
+      });
+    }
+    this.looking = false;
+  }
+
+  private async look(owner: string, id: string): Promise<void> {
+    const seen = await this.get(owner, id);
+    if (!seen || seen.look?.v === LOOK_VERSION) return;
+    const packed = packVector(await this.understanding!.ofPicture(this.thumbPath(owner, seen)));
+    const vector = unpackVector(packed)!;
+    const kind = kindOf(vector);
+    await this.queue(owner, async () => {
+      const file = await this.load(owner);
+      // It can be deleted since.
+      if (!file.items.some((item) => item.id === id)) return;
+      await mkdir(join(this.dir(owner), "look"), { recursive: true, mode: 0o700 });
+      await writeFileAtomic(this.lookPath(owner, id), packed);
+      const next: ItemsFile = { version: 1, items: file.items.map((item) => (item.id === id ? { ...item, look: { v: LOOK_VERSION, ...(kind ? { kind } : {}) } } : item)) };
+      await this.write(owner, next);
+      this.files.set(owner, next);
+      this.looks.get(owner)?.set(id, vector);
+    });
+  }
+
+  private async looksOf(owner: string, items: OwnItem[]): Promise<Map<string, Float32Array>> {
+    let looks = this.looks.get(owner);
+    if (!looks) this.looks.set(owner, (looks = new Map()));
+    const missing = items.filter((item) => item.look?.v === LOOK_VERSION && !looks.has(item.id));
+    for (let at = 0; at < missing.length; at += 64) {
+      await Promise.all(
+        missing.slice(at, at + 64).map(async (item) => {
+          const vector = await readFile(this.lookPath(owner, item.id)).then(unpackVector, () => undefined);
+          if (vector) looks.set(item.id, vector);
+        }),
+      );
+    }
+    return looks;
+  }
+
+  /**
+   * The items that fit a search, best first: by what the picture shows, and by the words of its
+   * description, its page and the tasks it was used for (`tasks`, words per id).
+   */
+  async search(owner: string, query: string, tasks: Map<string, string> = new Map()): Promise<OwnItem[]> {
+    const items = await this.list(owner);
+    if (items.length === 0) return [];
+    const wanted = await this.understanding?.ofQuery(query);
+    const looks = wanted ? await this.looksOf(owner, items) : undefined;
+    const found = items.map((item) => {
+      const vector = looks?.get(item.id);
+      const words = matchWords(item, query, tasks.size ? [item.id, ...(item.aliases ?? [])].map((id) => tasks.get(id) ?? "").join(" ") : "");
+      return { item, words: words.score, fit: (wanted && vector ? dot(wanted, vector) : 0) + WORDS_WEIGHT * words.share };
+    });
+    found.sort((a, b) => b.fit - a.fit || b.words - a.words);
+    const good = found.filter((entry) => entry.words > 0 || (wanted && entry.fit >= LOOK_MIN));
+    const closest = () => (wanted ? found.filter((entry) => entry.fit >= LOOK_CLOSEST).slice(0, 5) : []);
+    return (good.length ? good : closest()).map((entry) => entry.item);
   }
 
   // ---- The jobs that make videos and animated pictures smaller, one at a time ----
@@ -663,13 +766,13 @@ export class OwnVault {
     }
   }
 
-  /** Stores the description that an agent wrote. False when the item does not exist. */
-  describe(owner: string, id: string, description: string, tags: string[]): Promise<boolean> {
+  /** Stores the description that an agent wrote. False when the item does not exist, or has one and `onlyNew` is set. */
+  describe(owner: string, id: string, description: string, tags: string[], onlyNew = false): Promise<boolean> {
     return this.queue(owner, async () => {
       const file = await this.load(owner);
       const index = file.items.findIndex((item) => item.id === id || item.aliases?.includes(id));
       const text = cleanText(description, MAX_DESCRIPTION);
-      if (index < 0 || !text) return false;
+      if (index < 0 || !text || (onlyNew && file.items[index]!.description)) return false;
       const cleanTags = [...new Set(tags.map((tag) => cleanText(tag, MAX_TAG)?.toLowerCase()).filter((tag): tag is string => Boolean(tag)))].slice(0, MAX_TAGS);
       const items = [...file.items];
       items[index] = { ...items[index]!, description: text, tags: cleanTags };
@@ -693,6 +796,8 @@ export class OwnVault {
       await unlink(this.mediaPath(owner, item)).catch(() => undefined);
       await unlink(this.thumbPath(owner, item)).catch(() => undefined);
       await unlink(this.smallThumbPath(owner, item)).catch(() => undefined);
+      await unlink(this.lookPath(owner, item.id)).catch(() => undefined);
+      this.looks.get(owner)?.delete(item.id);
       return true;
     });
   }
@@ -702,6 +807,7 @@ export class OwnVault {
     if (!OWNER_PATTERN.test(owner)) return Promise.resolve();
     return this.queue(owner, async () => {
       this.files.delete(owner);
+      this.looks.delete(owner);
       if (this.job?.owner === owner) this.job.stop.abort();
       await rm(this.dir(owner), { recursive: true, force: true }).catch((error: unknown) =>
         this.log({ level: "error", event: "vault_delete_failed", error: (error as Error).message }),
@@ -735,7 +841,7 @@ export function toReference(baseUrl: string, owner: string, item: OwnItem): Refe
     id: item.id,
     kind: item.kind,
     title: item.pageTitle,
-    description: item.description ?? item.alt,
+    description: item.description ?? ([item.alt, item.look?.kind && `(looks like: ${item.look.kind})`].filter(Boolean).join(" ") || undefined),
     sourceUrl: item.pageUrl,
     pageUrl: item.pageUrl ?? fileUrl(baseUrl, owner, item),
     mediaUrl: fileUrl(baseUrl, owner, item),
@@ -747,20 +853,31 @@ export function toReference(baseUrl: string, owner: string, item: OwnItem): Refe
   };
 }
 
-/** The words of a query that an item must hold, and how well it matches. 0 means no match. */
-export function matchScore(item: OwnItem, query: string): number {
-  const tokens = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((token) => token.length > 1);
-  if (tokens.length === 0) return 0;
-  const strong = [item.description, ...(item.tags ?? [])].filter(Boolean).join(" ").toLowerCase();
+/** How much the words count against the fit of the picture, which is about 0.1 for a very good one. */
+const WORDS_WEIGHT = 0.05;
+const FILLER = new Set("a an and app at by for from in is it like my new of on or our that the this to we with you your".split(" "));
+
+/**
+ * How well the words of an item match a query. score 0: no match by words alone. share: the part of
+ * the query that the description, the tags, the kind and the tasks hold.
+ */
+export function matchWords(item: OwnItem, query: string, tasks = ""): { score: number; share: number } {
+  const all = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((token) => token.length > 1);
+  const real = all.filter((token) => !FILLER.has(token));
+  const tokens = real.length ? real : all;
+  if (tokens.length === 0) return { score: 0, share: 0 };
+  const strong = [item.description, ...(item.tags ?? []), item.look?.kind && KINDS[item.look.kind]?.words, tasks].filter(Boolean).join(" ").toLowerCase();
   const weak = [item.pageTitle, item.alt, item.site].filter(Boolean).join(" ").toLowerCase();
   let score = 0;
   let hits = 0;
+  let strongHits = 0;
   for (const token of tokens) {
     const inStrong = strong.includes(token);
     const inWeak = weak.includes(token);
     if (inStrong || inWeak) hits += 1;
+    if (inStrong) strongHits += 1;
     score += (inStrong ? 2 : 0) + (inWeak ? 1 : 0);
   }
   // More than half of the words must match, so one common word does not bring in everything.
-  return hits * 2 > tokens.length ? score : 0;
+  return { score: hits * 2 > tokens.length ? score : 0, share: strongHits / tokens.length };
 }
