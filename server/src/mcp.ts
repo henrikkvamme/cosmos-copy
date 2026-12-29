@@ -22,6 +22,22 @@ export function buildInstructions(username: string, slug: string, collection?: C
   ].join(" ");
 }
 
+/**
+ * Leaves the structured copy out of the tool results. Claude Code gives the agent only that copy when
+ * a result has one, and drops the text. But the text holds more: the next steps, why the user liked a
+ * reference, and what may not fit. The tests read the structured copy with MCP_STRUCTURED=1.
+ */
+export function textOnly(server: McpServer): McpServer {
+  if (process.env.MCP_STRUCTURED === "1") return server;
+  const register = server.registerTool.bind(server) as (name: string, config: object, run: (...args: unknown[]) => unknown) => unknown;
+  server.registerTool = ((name: string, config: object, run: (...args: unknown[]) => unknown) =>
+    register(name, config, async (...args) => {
+      const { structuredContent: _copy, ...result } = (await run(...args)) as CallToolResult;
+      return result;
+    })) as typeof server.registerTool;
+  return server;
+}
+
 export function compactText(reference: Reference): string {
   const head = [reference.title, reference.description].filter(Boolean).join(" - ") || "(no description)";
   const lines = [`[${reference.id}] ${reference.animated ? "video (animated)" : reference.kind} - ${head}`];
@@ -182,7 +198,7 @@ export async function referenceContent(
 }
 
 export function buildServer(username: string, slug: string, instructions: string): McpServer {
-  const server = new McpServer({ name: "cosmos-references", version: "0.1.0" }, { instructions });
+  const server = textOnly(new McpServer({ name: "cosmos-references", version: "0.1.0" }, { instructions }));
   const where = `cosmos.so/${username}/${slug}`;
 
   async function withCollection(run: (collection: Collection) => Promise<CallToolResult> | CallToolResult) {

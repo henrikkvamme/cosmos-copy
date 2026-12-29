@@ -273,6 +273,7 @@ The table `PAGES` in `src/account.ts` lists the pages and `ASSETS` their files. 
 | `VAULT_MIN_FREE_GB` | `20` | Nothing is saved while the disk of `DATA_DIR` has less free. `/copy` still answers with the picture. The log says `vault_disk_low` once. |
 | `VAULT_FFMPEG_THREADS` | `2` | Threads of the one video job. |
 | `MODEL_DIR` | `model` next to `dist` | The picture model. `node scripts/get-model.mjs` gets it (213 MB); the Docker image has it. Without it, search matches words only. |
+| `MCP_STRUCTURED` | empty | `1` adds the structured copy to the tool results, for the tests. Claude Code shows an agent only that copy and drops the text, which holds more. |
 | `FFMPEG_PATH` | `ffmpeg` | The ffmpeg program. The Docker image has it. |
 | `UPLOAD_RATE_LIMIT` | `300` | `/vault/upload` requests of one account in an hour. |
 | `COPY_RATE_LIMIT` | `300` | `/copy` requests of one browser in an hour. |
