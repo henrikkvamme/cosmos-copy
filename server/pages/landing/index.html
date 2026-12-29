@@ -12,178 +12,101 @@
 <meta property="og:url" content="https://tasteref.henrikkvamme.no/">
 <meta property="og:image" content="https://tasteref.henrikkvamme.no/assets/landing/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#0d0d0e">
+<meta name="theme-color" content="#faf9f6">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/landing/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/landing/landing.css">
 <script src="/assets/landing/landing.js" defer></script>
 </head>
 <body>
-<svg class="sprite" aria-hidden="true"><symbol id="key-option" viewBox="0 0 20 20"><path d="M2 4.5h4.5l7 11H18m-5.5-11H18"/></symbol><symbol id="key-shift" viewBox="0 0 20 20"><path d="M10 2.5 2.5 10H7v7h6v-7h4.5Z"/></symbol><symbol id="key-c" viewBox="0 0 20 20"><path d="M15.2 6a5.6 5.6 0 0 0-5-2.7C2.5 3.3 2.5 16.7 10.2 16.7a5.6 5.6 0 0 0 5-2.7"/></symbol></svg>
-
-<header class="hero" id="hero">
-  <div class="layer back" data-tasteref="demo"><img src="/assets/landing/hero-ridge.webp" srcset="/assets/landing/hero-ridge.webp 1632w, /assets/landing/hero-ridge-2x.webp 2560w" sizes="100vw" width="1632" height="1216" alt="" fetchpriority="high"><video id="film" data-src="/assets/landing/hero-ridge.mp4" data-src-large="/assets/landing/hero-ridge-2x.mp4" width="1632" height="1216" muted loop playsinline preload="none" aria-hidden="true"></video></div>
-  <div class="layer wisps"><i></i></div>
-  <nav class="nav">
-    <a class="brand" href="/"><img src="/assets/favicon.svg" width="26" height="26" alt="">TasteRef</a>
-    <span class="nav-links">
-      <a href="#how">How it works</a>
-      <a href="#install">Install</a>
-    </span>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="arrow" viewBox="0 0 20 20"><path d="M4 16 16 4M5 4h11v11"/></symbol>
+  <symbol id="copy" viewBox="0 0 20 20"><rect x="2" y="7" width="11" height="11" rx="2.5"/><path d="M7 4.5A2.5 2.5 0 0 1 9.5 2h6A2.5 2.5 0 0 1 18 4.5v6a2.5 2.5 0 0 1-2.5 2.5"/></symbol>
+  <symbol id="check" viewBox="0 0 20 20"><path d="m3 10 5 5 9-10"/></symbol>
+</svg>
+<header id="top">
+  <nav>
+    <a class="brand" href="#top"><img src="/assets/favicon.svg" width="30" height="30" alt="">TasteRef</a>
+    <button id="reset" type="button" hidden aria-label="Reset demo to plain" title="Reset demo">
+      <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 3v6h6M3 9a7 7 0 1 1 1.6 6"/></svg>
+      <span>Reset</span>
+    </button>
+    <a class="link" href="#how">How it works</a>
+    <a class="link" href="#install">Install</a>
   </nav>
-  <div class="hero-text">
-    <h1>Teach your agent <span>your taste.</span></h1>
-    <p class="sub">Copy what you like on the web. Your agent designs from it.</p>
+
+  <div class="intro">
+    <h1><span>Teach</span> your agent<br><span class="taste">your taste<span class="stop">.</span></span></h1>
+    <p>Copy what you like on the web. Your agent designs from it.</p>
     <div class="actions">
-      <a class="pill primary" href="https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich"><span>Add to Chrome</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
-      <button class="shortcut" id="keys" type="button" aria-label="Play the copy demo">
-        <span class="keys-word" aria-hidden="true"><span>Copy</span><svg viewBox="0 0 20 20"><path d="m4 10 4 4 8-8"/></svg></span>
-        <kbd><svg aria-hidden="true"><use href="#key-option"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-shift"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-c"/></svg></kbd>
+      <a class="button" href="https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich">Add to Chrome<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      <button class="button" id="keys" type="button" aria-label="Copy a reference to restyle this page" hidden>
+        <span class="verb"><span>Copy</span><svg aria-hidden="true"><use href="#check"/></svg></span>
+        <kbd><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4.5h4.5l7 11H18m-5.5-11H18"/></svg></kbd>
+        <kbd><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 2.5 10H7v7h6v-7h4.5Z"/></svg></kbd>
+        <kbd>C</kbd>
       </button>
     </div>
   </div>
-  <div class="layer fog"><i></i></div>
-  <div class="layer fog near"><i></i></div>
-  <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+  <div class="prints" role="group" aria-label="Copy a reference to restyle the page">
+    <button type="button" data-print="room" disabled><img src="/assets/landing/ref-interior.webp" alt="Lime chair in a concrete room"></button>
+    <button type="button" data-print="book" disabled><img src="/assets/landing/ref-editorial-pink.webp" alt="Quiet Forms magazine spread"></button>
+    <button type="button" data-print="poster" disabled><img src="/assets/landing/ref-poster-orange.webp" alt="Orange exhibition poster"></button>
+    <button type="button" data-print="glass" disabled><img src="/assets/landing/ref-glass-blue.webp" alt="Blue glass sculpture"></button>
+    <button type="button" data-print="icons" disabled><img src="/assets/landing/ref-icons-pink.webp" alt="Pink on black icon grid"></button>
+  </div>
+  <div class="sr" role="status"></div>
 </header>
 
 <main>
-
-<section class="section" id="how">
-  <div class="head" data-reveal>
-    <h2>How TasteRef works</h2>
-    <p>Copy a reference, paste it into your agent, and your agent does the rest.</p>
-  </div>
-  <div class="how">
-    <ol class="how-steps">
-      <li class="how-step on" data-step="1"><h3><span class="num">01</span>Copy with a shortcut</h3><p>Hover over an image or video on any site and press <span data-shortcut>Option+Shift+C</span>. TasteRef copies it with an ID strip and saves it to your vault.</p></li>
-      <li class="how-step" data-step="2"><h3><span class="num">02</span>Paste into your agent</h3><p>Paste the reference into Claude Code, Codex, ChatGPT, or any agent chat that accepts images.</p></li>
-      <li class="how-step" data-step="3"><h3><span class="num">03</span>Your agent designs</h3><p>The ID strip tells your agent which reference you pasted. Your agent reads the details from your vault through MCP and designs from it.</p></li>
-      <li class="how-step" data-step="4"><h3><span class="num">04</span>Your agent remembers why</h3><p>Your agent records where and why it used the reference, what changed, and what you liked. It also records references you reject, with no input from you.</p></li>
-      <li class="how-step" data-step="5"><h3><span class="num">05</span>Next time, paste nothing</h3><p>Start a new design task without a reference. Your agent reads your vault and designs from what you liked.</p></li>
-    </ol>
-    <div class="scene-wrap">
-      <div class="scene" id="scene" data-step="1" aria-hidden="true">
-        <div class="composer"><p class="say s1"><i>[Image #1]</i> Use this card layout for the settings list.</p><p class="say s2">Design the billing page.</p><span class="chat-hint">Your agent &middot; <b>tasteref</b> MCP connected</span></div>
-        <div class="agent a3">
-          <p class="tool"><i class="spin"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></i><i class="ok"></i><span class="doing">Reading reference from your vault</span><span class="done">tasteref - get_reference (MCP)</span><span class="sub">&#9151; Read reference <b>t482019377215604</b> from your vault</span></p>
-          <p class="line"><span class="dot"></span>The reference uses compact cards with one clear number each.</p>
-          <p class="line"><span class="dot"></span>I am building the settings list from this layout now.</p>
-        </div>
-        <div class="vault">
-          <p class="tool"><i class="ok"></i><span class="done">tasteref - note_references (MCP)</span><span class="sub">&#9151; Saved to your vault. No input from you.</span></p>
-          <dl class="rows"><div><dt>Used in</dt><dd>Settings list</dd></div><div><dt>Why chosen</dt><dd>Card layout</dd></div><div><dt>Liked</dt><dd>Compact stat cards</dd></div><div><dt>Changed</dt><dd>List rows became cards</dd></div></dl>
-          <div class="passed"><img src="/assets/landing/ref-poster-orange.webp" alt="" loading="lazy"><p><span>Passed</span>Poster layout - too bold for this app</p></div>
-        </div>
-        <div class="agent a5">
-          <p class="tool"><i class="spin"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></i><i class="ok"></i><span class="doing">Searching your vault</span><span class="done">tasteref - search_references (MCP)</span><span class="sub">&#9151; Found reference <b>t482019377215604</b> in your vault</span></p>
-        </div>
-        <dl class="rows recall"><div><dt>Used in</dt><dd>Settings list</dd></div><div><dt>You liked</dt><dd>Compact stat cards</dd></div></dl>
-        <p class="line again"><span class="dot"></span>You liked the compact stat cards in the settings list. I am using the same layout here.</p>
-        <div class="ref">
-          <img src="/assets/landing/ref-ride.webp" srcset="/assets/landing/ref-ride.webp 860w, /assets/landing/ref-ride-2x.webp 1720w" sizes="(max-width: 900px) 90vw, 50vw" width="1720" height="1118" alt="" loading="lazy">
-          <span class="strip">tasteref t482019377215604-42</span>
-          <svg class="cursor" viewBox="0 0 24 24"><path d="M5 3l14 7.5-6 1.6L10.6 18z"/></svg>
-        </div>
-        <div class="keys small"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>C</kbd></div>
-        <div class="copied"><span class="thumb"><img src="/assets/landing/ref-ride.webp" width="1720" height="1118" alt="" loading="lazy"><span class="strip">t482019377215604-42</span></span>Reference copied</div>
+  <section id="how">
+    <div class="words">
+      <h2>From the web<br>to your agent.</h2>
+      <p>Hover over an image or video, press <span data-shortcut>Option+Shift+C on Mac or Alt+C on Windows and Linux</span>, then paste into Claude Code, Codex or ChatGPT.</p>
+    </div>
+    <figure class="example" data-tasteref="demo" aria-label="Example of a reference pasted into an agent">
+      <div class="source">
+        <video poster="/assets/landing/hero-ridge.webp" src="/assets/landing/hero-ridge.mp4" preload="none" muted playsinline aria-label="Green light behind a snowy peak"></video>
+        <span class="strip">tasteref t482019377215604-42</span>
+        <svg class="pointer" aria-hidden="true" viewBox="0 0 32 32"><path d="M4 3l24 12-10 2-3 11Z"/></svg>
       </div>
-    </div>
-  </div>
-</section>
+      <div class="prompt"><img src="/assets/landing/hero-ridge.webp" alt="">Use this light for my album cover.</div>
+    </figure>
+  </section>
 
-<section class="section" id="taste">
-  <div class="head" data-reveal>
-    <h2>Your agent learns your taste</h2>
-    <p>TasteRef saves every copy to your vault automatically, alongside your saves from Cosmos. Connect your agent through MCP so it reads your vault before each task.</p>
-  </div>
-  <p class="try" data-reveal><span class="by-key shortcut"><span>Hover an image, then press</span><span class="vh" data-shortcut>Option+Shift+C</span><kbd><svg aria-hidden="true"><use href="#key-option"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-shift"/></svg></kbd><kbd><svg aria-hidden="true"><use href="#key-c"/></svg></kbd></span><span class="by-touch">Tap an image to pick it</span></p>
-  <div class="wall">
-    <div class="col" data-speed="0.05">
-      <figure class="r32" role="button" tabindex="0" aria-label="Pick the concrete interior reference"><img src="/assets/landing/ref-interior.webp" alt="" loading="lazy"></figure>
-      <figure class="r23" role="button" tabindex="0" aria-label="Pick the exhibition poster reference"><img src="/assets/landing/ref-poster-orange.webp" alt="" loading="lazy"></figure>
-      <figure class="r11" role="button" tabindex="0" aria-label="Pick the glass sculpture reference"><img src="/assets/landing/ref-glass-blue.webp" alt="" loading="lazy"></figure>
+  <section id="memory">
+    <div class="words">
+      <h2>Next time,<br>paste nothing.</h2>
+      <p>Each copy goes to your vault. Your agent uses MCP to remember what you liked or skipped and why.</p>
     </div>
-    <div class="col" data-speed="-0.04">
-      <figure class="r23" role="button" tabindex="0" aria-label="Pick the music player reference"><img src="/assets/landing/ref-mobile-pink.webp" alt="" loading="lazy"></figure>
-      <figure class="r32" role="button" tabindex="0" aria-label="Pick the type specimen reference"><img src="/assets/landing/ref-type-blue.webp" alt="" loading="lazy"></figure>
-      <figure class="r11" role="button" tabindex="0" aria-label="Pick the black kettle reference"><img src="/assets/landing/ref-product.webp" alt="" loading="lazy"></figure>
-    </div>
-    <div class="col" data-speed="0.08">
-      <figure class="r11" role="button" tabindex="0" aria-label="Pick the magazine spread reference"><img src="/assets/landing/ref-editorial-pink.webp" alt="" loading="lazy"></figure>
-      <figure class="r23" role="button" tabindex="0" aria-label="Pick the skincare bottles reference"><img src="/assets/landing/ref-packaging-orange.webp" alt="" loading="lazy"></figure>
-      <figure class="r32" role="button" tabindex="0" aria-label="Pick the furniture website reference"><img src="/assets/landing/ref-web.webp" alt="" loading="lazy"></figure>
-    </div>
-    <div class="col" data-speed="-0.06">
-      <figure class="r11" role="button" tabindex="0" aria-label="Pick the icon grid reference"><img src="/assets/landing/ref-icons-pink.webp" alt="" loading="lazy"></figure>
-      <figure class="r32" role="button" tabindex="0" aria-label="Pick the energy dashboard reference"><img src="/assets/landing/ref-dashboard-orange.webp" alt="" loading="lazy"></figure>
-      <figure class="r23" role="button" tabindex="0" aria-label="Pick the business cards reference"><img src="/assets/landing/ref-brand-blue.webp" alt="" loading="lazy"></figure>
-    </div>
-  </div>
-</section>
-
-<section class="section" id="free">
-  <div class="free" data-reveal>
-    <p class="zero" aria-label="0 dollars"><span>$</span>0</p>
-    <dl class="bill">
-      <div class="cap"><dt>What it costs</dt><dd>USD per month</dd></div>
-      <div><dt>Reference storage</dt><dd>0.00</dd></div>
-      <div><dt>MCP connection</dt><dd>0.00</dd></div>
-      <div><dt>Browser extension</dt><dd>0.00</dd></div>
-      <div class="yours"><dt>AI model</dt><dd>Your own agent subscription</dd></div>
-      <div class="total"><dt>Total</dt><dd>0.00</dd></div>
-    </dl>
-    <hr>
-    <div class="free-say">
-      <h2>Free with your own agent</h2>
-      <p>TasteRef runs no AI model on its server. Your agent does all the AI work on the subscription you already pay for.</p>
-    </div>
-    <ul class="free-notes">
-      <li><h3>Your agent indexes the vault</h3><p>Your agent writes descriptions to make your vault searchable. It uses the subscription you already pay for.</p></li>
-      <li><h3>You control your data</h3><p>Only you and the agents you connect can read your vault. Delete any reference or your account at any time.</p></li>
-    </ul>
-  </div>
-</section>
-
-<section class="section" id="install">
-  <div class="install" data-reveal>
-    <div class="install-say">
-      <h2>Three steps to your first copy</h2>
-      <p>Add TasteRef to your browser, and give the setup to your agent. You only click and paste.</p>
-      <div class="actions left">
-        <a class="pill primary" href="https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich"><span>Add to Chrome</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
-        <a class="pill" href="https://github.com/henrikkvamme/cosmos-copy"><span>View on GitHub</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a>
+    <figure class="album" data-tasteref="demo" aria-label="Example of a second album cover inspired by the saved light">
+      <div class="vinyl"></div>
+      <div class="sleeve">
+        <img src="/assets/landing/closing-lake.webp" alt="Green aurora reflected on a lake">
+        <span>Nocturne</span>
       </div>
-      <p class="need">Works in Chrome and other Chromium browsers. You sign in with Google. Cosmos is optional.</p>
-    </div>
-    <ol class="plan">
-      <li><div><h3>Add to Chrome</h3><p>Add the extension from the Chrome Web Store. A welcome page opens by itself.</p></div></li>
-      <li><div><h3>Paste the setup into your agent</h3><p>Click Copy setup on the welcome page and paste it into Claude Code, Codex or another agent. Your agent opens the browser for one click with Google.</p></div></li>
-      <li><div><h3>Copy something you like</h3><p>Hover over any image, press Option+Shift+C, and paste it into your agent. On Windows and Linux, press Alt+C.</p></div></li>
+    </figure>
+  </section>
+
+  <section id="install">
+    <h2>Your first copy.</h2>
+    <ol>
+      <li>Add TasteRef.</li>
+      <li>Click <strong>Copy setup</strong> and paste into your agent.</li>
+      <li>Connect with Google.</li>
     </ol>
-  </div>
-</section>
-
-<section class="closing" id="closing">
-  <div class="layer back" data-tasteref="demo"><img src="/assets/landing/closing-lake.webp" srcset="/assets/landing/closing-lake.webp 1632w, /assets/landing/closing-lake-2x.webp 2560w" sizes="100vw" width="1632" height="1216" alt="" loading="lazy"><video data-src="/assets/landing/closing-lake.mp4" data-src-large="/assets/landing/closing-lake-2x.mp4" width="1632" height="1216" muted loop playsinline preload="none" aria-hidden="true"></video></div>
-  <div class="layer wisps"><i></i></div>
-  <div class="layer lift"></div>
-  <h2 data-reveal>Start building your vault</h2>
-  <p data-reveal>Add TasteRef to your browser and copy the first thing you like.</p>
-  <div data-reveal><a class="pill primary" href="https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich"><span>Add to Chrome</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5.5 4H12v6.5"/></svg></a></div>
-</section>
-
+    <a class="button" href="https://chromewebstore.google.com/detail/tasteref/eledonkjkggoioohjinafjplenedpich">Add to Chrome<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+    <p>Free with your own agent</p>
+  </section>
 </main>
 
-<footer class="foot">
-  <a class="brand" href="/"><img src="/assets/favicon.svg" width="22" height="22" alt="">TasteRef</a>
-  <p>TasteRef - design references from any site for your AI agent.</p>
-  <span class="foot-links">
-    <a href="/privacy">What we store</a>
-    <a href="https://github.com/henrikkvamme/cosmos-copy">GitHub</a>
-  </span>
+<footer>
+  <p>Only you and connected agents can read your vault. Delete any reference or your account anytime.</p>
+  <a class="link" href="/privacy">What we store</a>
+  <a class="link" href="https://github.com/henrikkvamme/cosmos-copy">GitHub<svg aria-hidden="true"><use href="#arrow"/></svg></a>
 </footer>
-
 </body>
 </html>

@@ -13,9 +13,10 @@ const TYPES: Record<string, string> = {
   jpg: "image/jpeg",
   png: "image/png",
   mp4: "video/mp4",
+  woff2: "font/woff2",
 };
 const HEADERS: Record<string, string> = {
-  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "referrer-policy": "strict-origin-when-cross-origin",
   "x-content-type-options": "nosniff",
   "cross-origin-opener-policy": "same-origin",
