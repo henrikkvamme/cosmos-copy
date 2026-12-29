@@ -27,6 +27,14 @@
   <symbol id="check" viewBox="0 0 20 20"><path d="m3 10 5 5 9-10"/></symbol>
 </svg>
 <header id="top">
+  <div class="landscape ridge" data-tasteref="demo" aria-hidden="true">
+    <div class="film">
+      <img src="/assets/landing/hero-ridge.webp" alt="">
+      <video data-src="/assets/landing/hero-ridge.mp4" data-large="/assets/landing/hero-ridge-2x.mp4" poster="/assets/landing/hero-ridge.webp" muted loop playsinline preload="none"></video>
+    </div>
+    <div class="wisps"></div>
+    <div class="fog"></div>
+  </div>
   <nav>
     <a class="brand" href="#top"><img src="/assets/favicon.svg" width="30" height="30" alt="">TasteRef</a>
     <button id="reset" type="button" hidden aria-label="Reset demo to plain" title="Reset demo">
@@ -52,11 +60,11 @@
   </div>
 
   <div class="prints" role="group" aria-label="Copy a reference to restyle the page">
-    <button type="button" data-print="room" disabled><img src="/assets/landing/ref-interior.webp" alt="Lime chair in a concrete room"></button>
-    <button type="button" data-print="book" disabled><img src="/assets/landing/ref-editorial-pink.webp" alt="Quiet Forms magazine spread"></button>
-    <button type="button" data-print="poster" disabled><img src="/assets/landing/ref-poster-orange.webp" alt="Orange exhibition poster"></button>
-    <button type="button" data-print="glass" disabled><img src="/assets/landing/ref-glass-blue.webp" alt="Blue glass sculpture"></button>
-    <button type="button" data-print="icons" disabled><img src="/assets/landing/ref-icons-pink.webp" alt="Pink on black icon grid"></button>
+    <button type="button" data-print="linear" data-id="t721160921125188-91" disabled><img src="/assets/landing/site-linear.webp" alt="Linear’s website"></button>
+    <button type="button" data-print="apple" data-id="t110264305734276-04" disabled><img src="/assets/landing/site-apple.webp" alt="Apple’s website"></button>
+    <button type="button" data-print="mountain" data-id="t239614319288350-34" data-tasteref="demo" disabled><img src="/assets/landing/hero-ridge.webp" alt="Green aurora over a mountain ridge"></button>
+    <button type="button" data-print="stripe" data-id="t482019377215604-67" disabled><img src="/assets/landing/site-stripe.webp" alt="Stripe’s website"></button>
+    <button type="button" data-print="teenage" data-id="t524715326847126-31" disabled><img src="/assets/landing/site-teenage.webp" alt="Teenage Engineering’s website"></button>
   </div>
   <div class="sr" role="status"></div>
 </header>
@@ -67,13 +75,20 @@
       <h2>From the web<br>to your agent.</h2>
       <p>Hover over an image or video, press <span data-shortcut>Option+Shift+C on Mac or Alt+C on Windows and Linux</span>, then paste into Claude Code, Codex or ChatGPT.</p>
     </div>
-    <figure class="example" data-tasteref="demo" aria-label="Example of a reference pasted into an agent">
-      <div class="source">
-        <video poster="/assets/landing/hero-ridge.webp" src="/assets/landing/hero-ridge.mp4" preload="none" muted playsinline aria-label="Green light behind a snowy peak"></video>
-        <span class="strip">tasteref t482019377215604-42</span>
-        <svg class="pointer" aria-hidden="true" viewBox="0 0 32 32"><path d="M4 3l24 12-10 2-3 11Z"/></svg>
+    <figure class="example" data-tasteref="demo" aria-label="Example of a pasted reference and the resulting festival ticket">
+      <div class="prompt">
+        <div class="attachment"><img src="/assets/landing/site-stripe.webp" alt="Stripe’s website"><span>t482019377215604-67</span></div>
+        <p>Make a Forma Festival ticket.</p>
       </div>
-      <div class="prompt"><img src="/assets/landing/hero-ridge.webp" alt="">Use this light for my album cover.</div>
+      <div class="result">
+        <div class="ticket">
+          <div class="art"><i></i></div>
+          <span class="edition">Design festival</span>
+          <span class="name">Forma</span>
+          <div class="event"><span>24 May 2027</span><span>Zürich, CH</span></div>
+          <div class="stub"><span>Admit one</span><i></i><span>№ 0428</span></div>
+        </div>
+      </div>
     </figure>
   </section>
 
@@ -82,16 +97,23 @@
       <h2>Next time,<br>paste nothing.</h2>
       <p>Each copy goes to your vault. Your agent uses MCP to remember what you liked or skipped and why.</p>
     </div>
-    <figure class="album" data-tasteref="demo" aria-label="Example of a second album cover inspired by the saved light">
+    <figure class="album" data-tasteref="demo" aria-label="Example of a record sleeve for the same festival">
       <div class="vinyl"></div>
       <div class="sleeve">
-        <img src="/assets/landing/closing-lake.webp" alt="Green aurora reflected on a lake">
-        <span>Nocturne</span>
+        <div class="art"><i></i></div>
+        <span>Forma</span>
       </div>
     </figure>
   </section>
 
   <section id="install">
+    <div class="landscape lake" data-tasteref="demo" aria-hidden="true">
+      <div class="film">
+        <img src="/assets/landing/closing-lake.webp" alt="">
+        <video data-src="/assets/landing/closing-lake.mp4" data-large="/assets/landing/closing-lake-2x.mp4" poster="/assets/landing/closing-lake.webp" muted loop playsinline preload="none"></video>
+      </div>
+      <div class="wisps"></div>
+    </div>
     <h2>Your first copy.</h2>
     <ol>
       <li>Add TasteRef.</li>
