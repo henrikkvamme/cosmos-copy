@@ -346,6 +346,29 @@
   illustrations.observe(chat);
   illustrations.observe(album);
 
+  // The closing print previews the mark without creating a real copy.
+  const install = document.querySelector("#install");
+  const blank = install.querySelector(".blank");
+  const shutter = blank.querySelector(".shutter");
+  shutter.disabled = false;
+  let release;
+  shutter.addEventListener("click", () => {
+    clearTimeout(release);
+    blank.classList.add("ready");
+    release = setTimeout(() => blank.classList.remove("ready"), 1100);
+  });
+  blank.addEventListener("pointermove", event => {
+    if (event.pointerType !== "mouse") return;
+    blank.classList.add("lit");
+    if (still.matches) return;
+    const rect = blank.getBoundingClientRect();
+    blank.style.setProperty("--px", (event.clientX - rect.x - rect.width / 2) + "px");
+    blank.style.setProperty("--py", (event.clientY - rect.y - rect.height / 2) + "px");
+  });
+  blank.addEventListener("pointerleave", () => blank.classList.remove("lit"));
+  illustrations.observe(install.querySelector(".finale"));
+  illustrations.observe(install.querySelector("ol"));
+
   // A single invitation per tab. Keep history navigation and a visitor's
   // first gesture in control, even when it arrives partway into the reveal.
   let timer, transition, automatic = false;

@@ -7,12 +7,15 @@ are unretouched. Only these local images appear in the demo.
 | File | Page | CSS viewport |
 | --- | --- | --- |
 | page-apple.webp | [Apple AirTag](https://www.apple.com/airtag/) | 1080 × 675 |
-| page-linear.webp | [Linear](https://linear.app/) | 1080 × 675 |
-| page-stripe.webp | [Stripe](https://stripe.com/en-de) | 1040 × 650 |
-| page-teenage.webp | [Teenage Engineering OP–1](https://teenage.engineering/products/op-1) | 1040 × 650 |
+| page-linear-project.webp | [Linear](https://linear.app/) | 920 × 575 |
+| page-stripe-payments.webp | [Stripe](https://stripe.com/en-de) | 800 × 500 |
+| page-teenage-op1.webp | [Teenage Engineering OP–1](https://teenage.engineering/products/op-1) | 1040 × 650 |
 
-Linear was scrolled 64 px to start at its navigation, below the announcement
-link. Apple’s region prompt was closed and Stripe’s optional cookies rejected.
+Linear was captured after scrolling back up to 124 px. Its compact navigation,
+headline, controls and project detail are visible together. Stripe’s viewport
+ends above the row of customers. Its chat panel was dismissed and its optional
+cookies rejected. Teenage Engineering’s optional cookies were declined in
+Cookie Control. Apple’s region prompt was closed.
 The mountain is the existing ridge still and film.
 
 ## Type
