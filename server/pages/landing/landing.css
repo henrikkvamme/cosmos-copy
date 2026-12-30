@@ -185,13 +185,7 @@ kbd:last-of-type { transition-delay: 70ms; }
 }
 .sheet img, .attachment img { border-radius: inherit; }
 .sheet::after, .attachment::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px #7772; }
-.strip {
-  display: block; font: 500 clamp(8px, 1.9cqw, 12px)/1.8 ui-monospace, monospace;
-  color: #d1d1d1; background: #0d0d0e; white-space: nowrap; text-align: left;
-  padding-inline: .8em; border-radius: 0 0 5px 5px; letter-spacing: 0;
-}
-.sheet :is(.strip, .source) { display: none; }
-.source { font-size: var(--small); font-weight: var(--weight); margin-top: 9px; }
+.source { display: none; font-size: var(--small); font-weight: var(--weight); margin-top: 9px; }
 [data-look]:not([data-look="mountain"]) [data-print] { width: min(13.4vw, 262px); }
 [data-look="apple"] [data-print="mountain"] { order: 1; }
 [data-look="teenage"] [data-print="mountain"] { order: 5; }
@@ -199,8 +193,7 @@ kbd:last-of-type { transition-delay: 70ms; }
   order: 3; z-index: 5; --drop: -9%; --angle: 0deg;
   width: min(36vw, calc((var(--stage) - 64px) * 1.6));
 }
-[data-print][aria-pressed="true"] :is(.strip, .source) { display: block; }
-[aria-pressed="true"] .sheet, .attachment { container-type: inline-size; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+[data-print][aria-pressed="true"] .source { display: block; }
 [data-look] [aria-pressed="false"] .sheet::after {
   background: var(--paper); opacity: .27; transition: opacity var(--move) var(--out);
 }
@@ -663,12 +656,12 @@ footer p { margin-right: auto; font-weight: 400; }
   [data-look="teenage"] .wings img:nth-child(3) { --reach: 177%; --fall: 11%; z-index: 0; }
 }
 .blank {
-  width: var(--frame); aspect-ratio: 1.5; margin: auto; padding-bottom: 24px;
+  width: var(--frame); aspect-ratio: 1.5; margin: auto;
   position: relative; z-index: 2; border-radius: var(--shape);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: var(--surface); box-shadow: var(--shadow), 0 0 0 1px #8883;
 }
-.shutter { position: absolute; inset: 0 0 24px; width: 100%; border-radius: var(--shape) var(--shape) 0 0; overflow: hidden; }
+.shutter { position: absolute; inset: 0; width: 100%; border-radius: var(--shape); overflow: hidden; }
 .shutter::before {
   content: ""; position: absolute; inset: 0;
   background: radial-gradient(circle, currentColor .85px, transparent 1px) center / 15px 15px;
@@ -690,9 +683,6 @@ footer p { margin-right: auto; font-weight: 400; }
 .corners i:nth-child(3) { right: 0; bottom: 0; transform: rotate(180deg); }
 .corners i:last-child { left: 0; bottom: 0; transform: rotate(270deg); }
 .blank p { margin-top: 12px; position: relative; font-weight: 400; pointer-events: none; }
-.blank .strip { position: absolute; inset: auto 0 0; height: 24px; line-height: 24px; font-size: 12px; border-radius: 0 0 var(--shape) var(--shape); }
-.blank .strip span { display: inline-block; vertical-align: top; letter-spacing: .05em; }
-.blank .strip span::after { content: ""; display: inline-block; height: .9em; width: 1px; background: var(--light); }
 .stamp {
   display: block; position: relative; width: clamp(56px, var(--frame) * .145, 96px); aspect-ratio: 1;
   margin-bottom: clamp(16px, 2.8svh, 34px); pointer-events: none;
@@ -786,7 +776,6 @@ li + li::before {
   .wings img:nth-child(n+3) { --fall: calc(.5 * var(--frame-h) - 50% + clamp(36px, 100svh - 800px, 52px)); }
   .corners { inset: 14px; }
   .corners i { width: 16px; }
-  .blank .strip { font-size: 11px; }
   .stamp { margin-bottom: 12px; }
   .blank p { margin-top: 9px; }
   li > span:last-child span { display: block; }
@@ -802,13 +791,6 @@ li + li::before {
   [data-look="stripe"] .waiting .wings img { transform: translateY(28%) rotate(-12deg) scale(.8); }
   .wings img:is(:first-child,:last-child) { transition-delay: 80ms; }
   .waiting .stamp { transform: scale(.86); }
-  .blank .strip::after {
-    content: ""; position: absolute; left: 7em; width: 12em; bottom: 6px; border-bottom: 1px solid #fff3;
-  }
-  .blank .strip span { clip-path: inset(0 94% 0 0); transition: clip-path 510ms steps(19); }
-  .blank:is(.lit, :has(:focus-visible), .ready) .strip span { clip-path: inset(0); }
-  .blank:is(.lit, :has(:focus-visible), .ready) .strip span::after { animation: cursor 840ms steps(2) 3; }
-  @keyframes cursor { 50% { opacity: 0; } }
   .toolbar img { transition: transform var(--move) var(--spring) 90ms; }
   .waiting .toolbar img { transform: translateY(-76%) scale(.6); }
   .message, .tick { transition: clip-path var(--move) var(--out) 280ms; }
