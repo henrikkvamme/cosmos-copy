@@ -856,7 +856,8 @@ li + li::before {
   .prints { animation: spread var(--unfold) var(--out) 120ms backwards; }
   @keyframes spread { from { opacity: 0; transform: scale(.93) translateY(8%); } }
   .sheet { animation: fan var(--unfold) var(--out) 120ms backwards; }
-  @keyframes fan { from { transform: translateY(20%); } }
+  /* Not `transform`: a hover during the fan has to animate too. */
+  @keyframes fan { from { translate: 0 20%; } }
   .vinyl, .sleeve { transition: transform var(--unfold) var(--out); }
   .waiting .vinyl { transform: translateX(-39%) rotate(-85deg); }
   .waiting .sleeve { transform: rotate(0deg); }
