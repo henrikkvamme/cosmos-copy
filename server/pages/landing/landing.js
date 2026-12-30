@@ -97,7 +97,6 @@
       const preview = attachment.querySelector("img");
       preview.src = image.src;
       preview.alt = image.alt;
-      attachment.querySelector(".strip").textContent = "tasteref " + source.dataset.id + " · call note_references";
       drawTicket();
       syncFilms();
       requestDrift();
