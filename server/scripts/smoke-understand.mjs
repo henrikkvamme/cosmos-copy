@@ -67,7 +67,6 @@ await main(
         return { ...result, text: result.content.filter((c) => c.type === "text").map((c) => c.text).join("\n"), ids: (result.structuredContent?.references ?? []).map((r) => String(r.id)).filter((id) => id.startsWith("t")) };
       };
     };
-    const checkDigits = (id) => String(98n - ((BigInt(id.slice(1)) * 100n) % 97n)).padStart(2, "0");
 
     // ---- The order of the two sources ----
     const mixed = aroundCosmos({ sure: ["s1", "s2"], maybe: ["m1", "m2", "m3", "m4", "m5", "m6"] }, 10, 10);
@@ -92,13 +91,13 @@ await main(
       // What the agent says with a pasted image is kept, and so is the task.
       const noted = await call("note_references", {
         task: "Identity for a bakery",
-        pasted: [`tasteref ${ids.logo}-${checkDigits(ids.logo)}`],
-        seen: [{ id: `${ids.logo}-${checkDigits(ids.logo)}`, description: "A black geometric monogram on white.", tags: ["Monogram", "geometric"] }],
+        pasted: [ids.logo],
+        seen: [{ id: ids.logo, description: "A black geometric monogram on white.", tags: ["Monogram", "geometric"] }],
       });
       check("note_references takes what the image shows", !noted.isError, noted.text);
       const stored = (await items()).find((item) => item.id === ids.logo);
       check("the description and the tags are stored", stored.description === "A black geometric monogram on white." && stored.tags.includes("monogram"), stored);
-      await call("note_references", { task: "Identity for a bakery", pasted: [`tasteref ${ids.logo}-${checkDigits(ids.logo)}`], seen: { id: ids.logo, description: "Another text that must not replace it." } });
+      await call("note_references", { task: "Identity for a bakery", pasted: [ids.logo], seen: { id: ids.logo, description: "Another text that must not replace it." } });
       check("a later paste does not replace the description", (await items()).find((item) => item.id === ids.logo).description === stored.description);
       check("a search finds it by the description", (await call("search_references", { query: "geometric monogram" })).ids[0] === ids.logo);
       const byTask = await call("search_references", { query: "bakery" });
@@ -107,7 +106,7 @@ await main(
       const again = newId();
       const meta = Buffer.from(JSON.stringify({ id: again, kind: "image" })).toString("base64url");
       await fetch(`${base}/vault/upload`, { method: "POST", headers: { "x-device-key": key, "x-username": "henrikkvamme", "x-meta": meta, "content-type": "application/octet-stream" }, body: PICTURES.dashboard });
-      await call("note_references", { task: "Warehouse planner", pasted: [`tasteref ${again}-${checkDigits(again)}`] });
+      await call("note_references", { task: "Warehouse planner", pasted: [again] });
       check("a task noted with the id of a second copy finds it", (await call("search_references", { query: "warehouse" })).ids.join() === ids.dashboard);
     } finally {
       await stop();
@@ -120,7 +119,7 @@ await main(
       const found = await call("search_references", { query: "bakery" });
       check("a result has text only", found.structuredContent === undefined && found.text.includes(ids.logo), found);
       check("the text says what it was used for", found.text.includes("bakery") || found.text.includes("monogram"), found.text);
-      const noted = await call("note_references", { task: "Identity for a bakery", pasted: [`tasteref ${ids.logo}-${checkDigits(ids.logo)}`] });
+      const noted = await call("note_references", { task: "Identity for a bakery", pasted: [ids.logo] });
       check("the next steps reach the agent", noted.structuredContent === undefined && noted.text.includes("Next steps:"), noted.text);
       const picture = await call("get_reference", { id: ids.logo });
       check("a picture comes with its text", picture.structuredContent === undefined && picture.content.some((c) => c.type === "image") && picture.text.includes(ids.logo), picture.text);

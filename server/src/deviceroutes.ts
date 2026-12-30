@@ -163,6 +163,10 @@ export class DeviceRoutes {
     } catch (error) {
       return this.json(res, 400, { error: error instanceof VaultError ? error.message : "The request is not valid.", code: "bad_request" });
     }
+    // An element of Cosmos is not saved here, so this is the only trace of the copy. It does not wait
+    // for the download: the extension can stop waiting and copy the pixels of the screen.
+    const element = typeof body!.elementId === "string" && /^\d{1,19}$/.test(body!.elementId) ? body!.elementId : undefined;
+    if (element) await this.vault.noteCopy(account.owner, element, () => this.store.accountOfKey(key, this.log)?.account.owner === account.owner);
     const mine = this.running.get(key) ?? 0;
     if (this.copies >= MAX_COPIES || mine >= MAX_COPIES_PER_KEY) return this.json(res, 503, { error: "The server is busy. Try again in a moment.", code: "busy" });
     this.copies += 1;

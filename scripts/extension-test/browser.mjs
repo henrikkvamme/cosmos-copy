@@ -183,7 +183,7 @@ export class Browser {
       child.stdin.end("CLEARED");
     });
   }
-  /** Waits for a picture on the clipboard: { png, text, ms }. */
+  /** Waits for a picture on the clipboard: { png, others, ms }. `others`: what it holds beside the picture. */
   async clipboard(ms = 20_000) {
     const start = Date.now();
     const targets = await until("a picture on the clipboard", async () => {
@@ -192,8 +192,8 @@ export class Browser {
     }, ms);
     const waited = Date.now() - start;
     const png = await this.x("xclip", "-selection", "clipboard", "-o", "-t", "image/png");
-    const text = targets.includes("UTF8_STRING") ? String(await this.x("xclip", "-selection", "clipboard", "-o", "-t", "UTF8_STRING")) : "";
-    return { png, text, ms: waited };
+    const others = targets.split("\n").filter((target) => /text|string|html/i.test(target));
+    return { png, others, ms: waited };
   }
 
   screenshot(file) {

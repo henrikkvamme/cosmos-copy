@@ -10,7 +10,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import { CosmosError, getElement, getElementWithToken, type Reference } from "./cosmos.js";
 import { loadVisual } from "./image.js";
-import { errorResult, isOwnId, parseFileName, parseId, parseLabel } from "./mcp.js";
+import { anyId, errorResult, isOwnId, parseId } from "./mcp.js";
 import { OWN_THUMB_URL, toReference as ownReference, type OwnItem, type OwnMatches } from "./ownvault.js";
 import {
   ID_PATTERN,
@@ -81,7 +81,7 @@ function picksOf(session: Session): Tile[] {
 /** Starts the image downloads when the user clicks Done, so the waiting tool call finds them in the cache. */
 /** The history sheet is the first call of a design task, so its result names the rest of the flow. Some clients do not give the agent the server instructions. */
 const AFTER_HISTORY =
-  "Next: call contact_sheet with source vault, then with source cosmos and a query for the task. Then call start_picks with the task and the " +
+  "If the user pasted a picture as an example, call contact_sheet with source copied now, to find out which reference it is. Else, next: call contact_sheet with source vault, then with source cosmos and a query for the task. Then call start_picks with the task and the " +
   "candidate ids, and give the user the link. Do not build before they have picked.";
 
 export function prefetchPickImages(session: Session): void {
@@ -175,6 +175,12 @@ function decodeSheetCursor(cursor: string): SheetCursor | undefined {
 function short(text: string | undefined, max = 90): string {
   if (!text) return "";
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
+function ago(at: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60_000));
+  if (minutes < 60) return `${minutes} min ago`;
+  return minutes < 48 * 60 ? `${Math.round(minutes / 60)} hours ago` : `${Math.round(minutes / 1440)} days ago`;
 }
 
 function referenceLine(number: number, reference: Reference): string {
@@ -379,12 +385,13 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
     {
       title: "See references as a contact sheet",
       description:
-        "See many references at once: numbered thumbnails in one image (30 per sheet), with a text list that maps each number to " +
+        "See many references at once, and find out which reference the user pasted. When the user pastes a picture as an example for a design, call it first with " +
+        "source copied: it shows the last pictures that they copied with TasteRef, with their ids. The result is numbered thumbnails in one image (30 per sheet), with a text list that maps each number to " +
         "an id. Use it at the start of a design task: source history shows the user's earlier picks (blue frame) and passes (dimmed) per task, and the style record of a project (its final screenshot; give project to see one project); " +
         "source vault shows their saved references, newest first, or ranked by meaning with a query; source cosmos shows " +
         "a search of all of Cosmos. Look at the sheets, choose the candidates and their order, then call start_picks.",
       inputSchema: {
-        source: z.enum(["vault", "cosmos", "history"]).describe("vault: the user's saves. cosmos: all of Cosmos (needs a query). history: their earlier picks and passes."),
+        source: z.enum(["copied", "vault", "cosmos", "history"]).describe("copied: the last pictures the user copied, to find the id of one they pasted. vault: the user's saves. cosmos: all of Cosmos (needs a query). history: their earlier picks and passes."),
         query: z.string().max(300).optional().describe("vault: optional, ranks by meaning. cosmos: required, what to find in plain words."),
         collection: z.string().min(1).max(300).optional().describe("vault only: a collection name, slug or id."),
         count: z.number().int().min(1).max(MAX_SHEET_COUNT).optional().describe(`vault and cosmos: references to show. Default 30, maximum ${MAX_SHEET_COUNT} (2 sheets).`),
@@ -470,6 +477,31 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
               ...(entry.result ? { result: { variant: entry.result.variant, took: entry.result.took.map(({ id, what }) => ({ id, what })), deviations: entry.result.deviations } } : {}),
             })),
           },
+        );
+      }
+
+      if (source === "copied") {
+        const copies = (await ctx.own.copies(ctx.owner)).slice(0, PER_SHEET);
+        const resolved = await mapLimit(copies, RESOLVE_CONCURRENCY, ({ id }) => resolveReference(id));
+        const shown = copies.flatMap(({ at }, index) => (resolved[index] ? [{ at, reference: resolved[index] }] : []));
+        const elsewhere =
+          "A pasted picture that is not here is no recent copy. If the user calls it a reference, look for it with search_references and what it shows. Else it is an ordinary picture, such as a screenshot: use it as they ask.";
+        if (shown.length === 0) return { content: [{ type: "text", text: `The user copied nothing with TasteRef yet. ${elsewhere}` }] };
+        const used = await historyContext(ctx);
+        return sheetsResult(
+          `The last ${shown.length} pictures that ${personName(ctx)} copied with TasteRef, newest first.`,
+          [
+            {
+              cells: shown.map(({ reference }, index) => ({ number: index + 1, thumb: reference.thumbnailUrl, width: reference.width })),
+              lines: shown.map(({ at, reference }, index) => `${referenceLine(index + 1, reference)} (copied ${ago(at)})${used(reference.id)}`),
+            },
+          ],
+          undefined,
+          "Compare them with what the user pasted, by looking. One pasted picture can hold several copies, side by side on grey. " +
+            "For the ones that are the same picture, not only alike, call note_references now, before you answer, with the task and their ids in pasted. " +
+            "When two here look almost the same, call get_reference for both, and if you are still not sure, tell the user which one you took. " +
+            elsewhere,
+          { source },
         );
       }
 
@@ -890,29 +922,28 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
   // Some models send one label as a plain value, not as a list. In a test, GPT-6 Luna did so in 9 of 14 runs.
   const oneAsList = (value: unknown): unknown =>
     typeof value === "string" || typeof value === "number" || (value && typeof value === "object" && !Array.isArray(value)) ? [value] : value;
-  const refSchema = z.union([z.string().min(1).max(200), z.number().int().positive()]).describe("A label from a strip, a file name, or a reference id.");
+  const refSchema = z.union([z.string().min(1).max(200), z.number().int().positive()]).describe("A reference id, or the name of a copied file.");
 
   server.registerTool(
     "note_references",
     {
       title: "Record pasted, used and passed references",
       description:
-        'Call this first when an image in the chat has a dark strip at its bottom edge with a label such as "cosmos 1850854004-65 · call ' +
-        'note_references" (a reference id and two check digits). The user copied that image from Cosmos as a reference for the task. Give the ' +
-        'labels in pasted. Call it also when the user attached a file with a name such as "cosmos-1277394779.mp4" (a video has no strip): give ' +
-        "the file name in pasted. The call returns at once and does not wait for the user. It records the references as their picks, so no picker is " +
-        "needed, and it returns the next steps. The strip is not part of the design. Say in seen what each pasted image shows. " +
+        "Record the pictures that the user pasted for a design task as their picks. A pasted picture does not say which reference it is: call " +
+        "contact_sheet with source copied first, and give the ids of the matching pictures in pasted, and what each one shows in seen. A file with a " +
+        'name such as "cosmos-1277394779.mp4" or "tasteref-t123456789012345.mp4" is a copied reference too: give the file name. The call returns at once with the next steps, and ' +
+        "no picker is needed. " +
         "Call it also, without a question to the user, to record the context of references: in used when you build from a reference (why the " +
         "user chose it, which parts they like, how the design uses it, what changed), and in rejected when the user does not want a reference, " +
         "did not like what came of it, or when it was not used in the end. The next design task reads this from the history.",
       inputSchema: {
         task: z.string().min(1).max(200).describe('The design task in a few words, such as "Onboarding for an iOS travel app". Use the same words in later calls for this task.'),
         pasted: z
-          .preprocess(oneAsList, z.array(z.string().min(1).max(60)).max(MAX_NOTED))
+          .preprocess(oneAsList, z.array(refSchema).max(MAX_NOTED))
           .optional()
           .describe(
-            'The labels on the strips of the pasted images, read digit by digit, such as "1850854004-65". The check digits are required. ' +
-              'For an attached file without a strip, its name, such as "cosmos-1277394779.mp4".',
+            'The ids of the pasted pictures, from contact_sheet with source copied, or the names of attached files, such as "cosmos-1277394779.mp4". ' +
+              'A picture from an older TasteRef has its id in a dark strip at the bottom, such as "cosmos 1850854004-65": give that text.',
           ),
         seen: z
           .preprocess(
@@ -928,7 +959,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
               .max(MAX_NOTED),
           )
           .optional()
-          .describe("What each pasted image shows, as you see it in the chat. It makes the reference easy to find for a later task of the same kind. Give it for each label that starts with tasteref."),
+          .describe("What each pasted image shows, as you see it in the chat. It makes the reference easy to find for a later task of the same kind. Give it for each id that starts with t."),
         project: z.string().min(1).max(80).optional().describe('The app or repository the task is for, such as "zug-web". Use the same name each time.'),
         used: z
           .preprocess(
@@ -964,27 +995,21 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
               .max(MAX_NOTED),
           )
           .optional()
-          .describe("Passed references: a label from a strip, a file name or a reference id, or an object with the id, because and reason. A plain value counts as disliked."),
+          .describe("Passed references: a reference id or a file name, or an object with the id, because and reason. A plain value counts as disliked."),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ task, project, pasted = [], seen = [], used = [], rejected = [] }) => {
       if (pasted.length === 0 && used.length === 0 && rejected.length === 0) {
-        return errorResult('Nothing was recorded: give the labels in "pasted", used references in "used", passed references in "rejected", or more than one. Example: {"task": "Travel app home screen", "pasted": ["1850854004-65"]}.');
+        return errorResult('Nothing was recorded: give the ids in "pasted", used references in "used", passed references in "rejected", or more than one. Example: {"task": "Travel app home screen", "pasted": ["1850854004"]}.');
       }
       const pastedIds: string[] = [];
       const misread: string[] = [];
       for (const raw of pasted) {
-        const label = parseLabel(raw);
-        const id = "id" in label ? label.id : parseFileName(raw);
+        const id = anyId(raw);
         if (!id) misread.push(String(raw).trim());
         else if (!pastedIds.includes(id)) pastedIds.push(id);
       }
-      // A plain id is fine for used and rejected. A label must still pass its check digits.
-      const anyId = (raw: string | number): string | undefined => {
-        const label = parseLabel(raw);
-        return "id" in label ? label.id : (parseFileName(raw) ?? parseId(raw));
-      };
       const at = new Date().toISOString();
       const uses = new Map<string, { why: string; liked: string; how: string; changed?: string }>();
       for (const entry of used) {
@@ -1003,9 +1028,8 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       const rejectedIds = [...passes.keys()];
       if (misread.length) {
         return errorResult(
-          `Nothing was recorded. ${misread.map((m) => `"${m}"`).join(", ")} ${misread.length === 1 ? "is not a label with correct check digits" : "are not labels with correct check digits"}. ` +
-            'Read the strip at the bottom of that image again, digit by digit, and give the label as it is printed, such as "1850854004-65". ' +
-            'For a file without a strip, give its name, such as "cosmos-1277394779.mp4".',
+          `Nothing was recorded. ${misread.map((m) => `"${m}"`).join(", ")} ${misread.length === 1 ? "is not a reference id" : "are not reference ids"}. ` +
+            "Call contact_sheet with source copied to see the ids of the pictures that the user copied.",
         );
       }
 
@@ -1045,7 +1069,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       const all = [...new Set([...pastedIds, ...usedIds, ...rejectedIds])];
       const looked = await mapLimit(all, RESOLVE_CONCURRENCY, itemFor);
       if (looked.includes("failed")) {
-        return errorResult("Nothing was recorded: Cosmos did not answer for some of the references. The labels are fine. Call note_references again with the same values in a moment.");
+        return errorResult("Nothing was recorded: Cosmos did not answer for some of the references. The ids are fine. Call note_references again with the same values in a moment.");
       }
       const items = new Map<string, HistoryItem | undefined>();
       looked.forEach((item, index) => items.set(all[index]!, typeof item === "string" ? undefined : item));
@@ -1059,7 +1083,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
         return { ...item, ...(use ? { use: { at, ...use } } : {}), pass: { at, ...passes.get(item.id)! } };
       });
       if (picks.length === 0 && usedItems.length === 0 && passedItems.length === 0) {
-        return errorResult(`Nothing was recorded: Cosmos has no reference with the id ${missing.join(", ")}. Read the strip or the file name again.`);
+        return errorResult(`Nothing was recorded: Cosmos has no reference with the id ${missing.join(", ")}. Call contact_sheet with source copied to see the ids.`);
       }
       try {
         await ctx.picks.noteReferences(ctx.owner, task, { pasted: picks, used: usedItems, passed: passedItems, project });
@@ -1067,7 +1091,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
         ctx.log({ level: "error", event: "history_write_failed", error: (error as Error).message });
         return errorResult("The server could not store this. Try again later.");
       }
-      // An extra: a label that is wrong here, or a description that exists, must not fail the call.
+      // An extra: an id that is wrong here, or a description that exists, must not fail the call.
       for (const entry of seen) {
         const id = anyId(entry.id);
         if (id && isOwnId(id) && items.get(id)) await ctx.own.describe(ctx.owner, id, entry.description, entry.tags ?? [], true).catch(() => false);
@@ -1084,8 +1108,7 @@ export function registerDesignTools(server: McpServer, ctx: DesignContext, withT
       if (picks.length) {
         lines.push(
           "",
-          "These are the picks for this task, so do not open a picker. The strip at the bottom of a pasted image is a label, not part of the design: " +
-            "do not copy it. Call get_reference with an id for the original image without the strip.",
+          "These are the picks for this task, so do not open a picker. Call get_reference with an id for a larger image.",
           "",
           "Next steps:",
           `1. Plan. ${PLAN_TEXT}`,

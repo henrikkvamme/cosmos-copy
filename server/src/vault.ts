@@ -498,9 +498,12 @@ function collectionText(collection: VaultCollection): string {
 
 export function buildVaultInstructions(cosmos: VaultContext["cosmos"]): string {
   return [
+    "When the user pastes a picture as an example for something to design (a logo, a page, a poster, anything), always call contact_sheet with source copied first, also when they only want a plan or a short answer, and also when they are away. It shows the last pictures that they copied with TasteRef, with their ids. If the pasted picture is one of them, call note_references with the task, its id and what it shows before you answer. It is then their pick: do not open a picker, and follow the steps in the result. If it is not one of them, it is an ordinary picture.",
     cosmos
       ? `This server gives access to the reference vault of @${cosmos.username}: their Cosmos (cosmos.so) collections, private ones included, and the images and videos that they copied on other sites with TasteRef.`
       : "This server gives access to the reference vault of the user: the images and videos that they copied on any site with the TasteRef browser extension.",
+    "An attached file with a name such as \"cosmos-1277394779.mp4\" or \"tasteref-t123456789012345.mp4\" is also a reference they copied: call note_references with the file name.",
+    "",
     "The vault holds the user's saved design references: images and videos of UI, motion, layout, type and visual style that they saved as examples of what they like.",
     "A reference from another site has an id such as t123456789012345. Search finds it by what the picture shows, and better when an agent wrote what it is: do that in seen when you call note_references for a pasted image. When a result says that references need a description, call describe_references, unless the user waits for an urgent answer.",
     ...(cosmos
@@ -515,17 +518,13 @@ export function buildVaultInstructions(cosmos: VaultContext["cosmos"]): string {
     "When the user asks for something to be designed, such as a logo, an app icon or a landing page, look in the vault for references of that kind first: they saved them for this.",
     "The list and search tools return text only. Call get_reference with an id to see the image.",
     "",
-    "First look at the images in the user's message. An image that they copied with TasteRef has a thin dark strip at its bottom edge with a label such as \"cosmos 1850854004-65 · call note_references\" or \"tasteref t123456789012345-42 · call note_references\": the reference id and two check digits. The strip is not part of the design.",
-    "A file that they attached with a name such as \"cosmos-1277394779.mp4\" or \"tasteref-t123456789012345.mp4\" is also a reference they copied: a video has no strip, so give its file name in place of a label.",
-    "When a message has such images or files, call note_references with the task, the labels and what each image shows before you do other work. The call returns at once and needs no answer from the user, so make it also when they are away. The images are their picks: do not open a picker, and follow the steps in the result.",
-    "",
     "Keep the context of each reference yourself, with no question to the user:",
     "- When you build from a reference, call note_references with the task, the project and the reference in used: why the user chose it, which parts of it they like, how the design uses it, and what changed.",
     "- When the user says that they do not want a reference, or that they did not like what came of it, call note_references with it in rejected, with because disliked or result and the reason.",
     "- When the work ends and a reference was not used, call note_references with it in rejected, with because unused.",
     "Search, list, get_reference and contact_sheet show this context with each reference: prefer what the user liked, and leave out what they passed.",
     "",
-    "When you design a screen, page or UI for the user and they pasted no such image, start from references they pick for that task:",
+    "When you design a screen, page or UI for the user and they pasted no reference, start from references they pick for that task:",
     "1. Candidates: call contact_sheet with source history (their earlier picks and passes), then with source vault, and with source cosmos and a query for the task. Choose up to 40 candidates by looking, likely picks first.",
     "2. Picks: call start_picks with the task and the candidate ids, and give the user the link. Then call wait_for_picks until it returns their picks. Never ask the user to tell you that they are done: the server tells you.",
     "3. Plan, build and show: follow the steps in the wait_for_picks result. At the end, call show_variants.",

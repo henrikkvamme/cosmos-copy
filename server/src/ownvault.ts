@@ -62,7 +62,7 @@ const VIDEO_TYPES: Record<string, { ext: string; mime: string }> = {
 
 const MAX_WORKING = 2;
 const MAX_WAITING = 16;
-// The copy ids of one file. Every id that a clipboard label carries stays valid.
+// The copy ids of one file. Older extensions put them on the picture, so every one stays valid.
 const MAX_ALIASES = 5000;
 
 export interface OwnItem {
@@ -92,7 +92,7 @@ export interface OwnItem {
   tags?: string[];
   /** This server looked at the picture (or the still image of the video): the version of the model, and the kind when it is sure, such as "logo". */
   look?: { v: number; kind?: string };
-  /** Ids of later copies of the same bytes. Their labels are in the user's clipboard, so they must resolve. */
+  /** Ids of later copies of the same bytes. */
   aliases?: string[];
   /** The name of the stored file in media/, when it is not `<id>.<ext>`. */
   file?: string;
@@ -118,6 +118,14 @@ export interface OwnMatches {
   sure: OwnItem[];
   maybe: OwnItem[];
 }
+
+/** One copy with the extension: a reference of this vault, or an element of Cosmos. */
+export interface Copy {
+  id: string;
+  at: string;
+}
+
+const MAX_COPIED = 30;
 
 export interface Usage {
   references: number;
@@ -362,6 +370,26 @@ export class OwnVault {
     return (await this.load(owner)).items.find((item) => item.id === id || item.aliases?.includes(id));
   }
 
+  /** The last copies, newest first. A pasted picture has no name, so an agent finds it here by looking. */
+  async copies(owner: string): Promise<Copy[]> {
+    try {
+      const copies = JSON.parse(await readFile(join(this.dir(owner), "copied.json"), "utf8")) as Copy[];
+      return Array.isArray(copies) ? copies : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Puts a copy at the front of the list. It must never stop the copy itself. */
+  noteCopy(owner: string, id: string, stillOwner: () => boolean = () => true): Promise<void> {
+    return this.queue(owner, async () => {
+      if (!stillOwner()) return;
+      const copies = [{ id, at: new Date().toISOString() }, ...(await this.copies(owner)).filter((copy) => copy.id !== id)];
+      await mkdir(this.dir(owner), { recursive: true, mode: 0o700 });
+      await writeFileAtomic(join(this.dir(owner), "copied.json"), JSON.stringify(copies.slice(0, MAX_COPIED)));
+    }).catch((error: unknown) => this.log({ level: "error", event: "copy_note_failed", error: (error as Error).message.slice(0, 200) }));
+  }
+
   async byKey(owner: string, fileKey: string): Promise<OwnItem | undefined> {
     if (!OWNER_PATTERN.test(owner) || !FILE_KEY_PATTERN.test(fileKey)) return undefined;
     return (await this.load(owner)).items.find((item) => item.fileKey === fileKey);
@@ -458,7 +486,7 @@ export class OwnVault {
     let own: CheckedFile | undefined;
     try {
       await this.needRoom();
-      return await this.inSlot(async () => {
+      const added = await this.inSlot(async () => {
         // The slow work runs before the queue, so one large file does not hold the other saves.
         const info = checked ?? (own = await this.inspect(meta.kind, temporary));
         const known = await this.known(owner, meta, info.sha256, stillOwner);
@@ -500,6 +528,8 @@ export class OwnVault {
         }
         return await this.queue(owner, () => this.commit(owner, meta, item, { ...files, media }, stillOwner));
       });
+      await this.noteCopy(owner, added.item.id, stillOwner);
+      return added;
     } finally {
       for (const file of [temporary, files.thumb, files.small, files.packed, own?.frame]) if (file) await unlink(file).catch(() => undefined);
     }
@@ -521,8 +551,8 @@ export class OwnVault {
     if (holder && holder.id === meta.id && meta.sourceUrl && holder.sourceUrl === meta.sourceUrl) return { item: holder, existed: true };
     if (holder) throw new VaultError(409, "A reference with this id exists.", "id_used");
     if (!same) return undefined;
-    // The copy in the clipboard carries the new id: keep it as a second name of the item.
-    // An id on an earlier clipboard label never stops working: at the limit the save is refused.
+    // The extension knows this copy by the new id: keep it as a second name of the item.
+    // An id never stops working: at the limit the save is refused.
     if ((same.aliases?.length ?? 0) >= MAX_ALIASES) throw new VaultError(507, "This file is saved too many times.", "vault_full");
     const named: OwnItem = { ...same, aliases: [...(same.aliases ?? []), meta.id] };
     const next: ItemsFile = { version: 1, items: file.items.map((item) => (item === same ? named : item)) };

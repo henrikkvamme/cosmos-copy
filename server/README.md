@@ -101,14 +101,17 @@ Vault, design flow (the server instructions give the agent the order):
   move to passed, marked not used. A reference that the variant takes from becomes a pick again. A
   call for the same canvas replaces its record, and leaves records of other canvases unchanged.
   `contact_sheet { source: "history", project }` gives the records of one project.
+- `contact_sheet { source: "copied" }`: the last 30 copies made with the extension, with their ids.
+  `POST /copy` and `POST /vault/upload` keep them in `vault/<owner>/copied.json`. For an
+  element of Cosmos, the extension sends `elementId`. Extensions before 4.1 drew the id in a strip
+  under the picture instead: `note_references` still reads that label.
 - `note_references { task, project?, pasted?, used?, rejected? }`: records references for a task.
-  The agent calls it on its own, without asking Henrik. `pasted` holds the labels on the strips of
-  images Henrik pasted into the chat, such as `1850854004-65` (id and two check digits, mod 97).
+  The agent calls it on its own, without asking Henrik. `pasted` holds the ids of
+  images Henrik pasted into the chat, which the agent finds with `contact_sheet { source: "copied" }`.
   They become the picks of the task in the pick history, and the result gives the same next steps
-  as `wait_for_picks`. A label with wrong check digits records nothing, and the agent reads the
-  strip again. `used` holds `[{ id, why, liked, how, changed? }]`: why Henrik chose the reference,
+  as `wait_for_picks`. `used` holds `[{ id, why, liked, how, changed? }]`: why Henrik chose the reference,
   which parts he likes, how the design uses it, and what changed. `rejected` moves references to
-  passed. Each item is a label, a file name, an id, or `{ id, because, reason? }`. `because` is
+  passed. Each item is an id, a file name, or `{ id, because, reason? }`. `because` is
   `disliked` (he does not want it), `result` (he did not like what came of it), or `unused` (not
   used in the end). A plain value counts as `disliked`. A passed reference keeps its use note.
   `contact_sheet` history, `search_references`, `list_references`, and `get_reference` show this

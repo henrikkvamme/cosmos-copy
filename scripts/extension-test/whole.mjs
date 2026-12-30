@@ -99,7 +99,7 @@ try {
   await state(welcome, "setup");
   await sleep(500);
   await click(welcome, "#copy");
-  await until("the setup text", async () => String(await chrome.x("xclip", "-selection", "clipboard", "-o")).includes("Set up TasteRef"));
+  await until("the setup text", async () => String(await chrome.x("xclip", "-selection", "clipboard", "-o").catch(() => "")).includes("Set up TasteRef"));
   await shot("1-setup");
   ok("one click copies the setup prompt");
 
@@ -127,29 +127,36 @@ try {
     await chrome.clearClipboard();
     await chrome.hover(page, selector);
     await chrome.key("alt+c");
-    const { png, text } = await chrome.clipboard();
-    assert.match(text, /^tasteref t\d{15}-\d\d · call note_references$/);
-    return { id: /t\d{15}/.exec(text)[0], label: text, width: png.readUInt32BE(16) };
+    return { width: (await chrome.clipboard()).png.readUInt32BE(16) };
   };
   const first = await copy(welcome, ".sample");
   await state(welcome, "paste");
   await shot("4-paste");
   ok(`the sample picture is on the clipboard (${first.width} px wide)`);
-  const inVault = async ({ id, label }) => {
-    let answer;
-    await until(`the agent reads ${id}`, async () => !(answer = await tool(base, token, "note_references", { task: "Test", pasted: [label] })).isError).catch((error) => {
-      throw new Error(`${error.message}: ${answer?.text}`);
+  /** The agent finds the newest copy, notes it and reads it. */
+  const inVault = async (known = []) => {
+    let sheet;
+    const id = await until("the copy in the list of the agent", async () => {
+      sheet = await tool(base, token, "contact_sheet", { source: "copied" });
+      const newest = /^1\. \[(t\d{15})\]/m.exec(sheet.text)?.[1];
+      return !known.includes(newest) && newest;
+    }).catch((error) => {
+      throw new Error(`${error.message}: ${sheet?.text}`);
     });
-    answer = await tool(base, token, "get_reference", { id });
+    assert.equal(sheet.images, 1);
+    const noted = await tool(base, token, "note_references", { task: "Test", pasted: [id] });
+    assert(!noted.isError, noted.text);
+    const answer = await tool(base, token, "get_reference", { id });
     assert(!answer.isError && answer.images > 0, answer.text);
+    return id;
   };
-  await inVault(first);
-  ok("the agent reads it from the vault");
+  const firstId = await inVault();
+  ok("the agent finds it among the last copies and reads it from the vault");
 
   const page = await chrome.open("http://plain.test/");
   const second = await copy(page, "#one");
   assert.equal(second.width, 2576, "the original through our server, not the pixels of the screen");
-  await inVault(second);
+  await inVault([firstId]);
   const { usedBytes, references } = await chrome.worker(`chrome.storage.local.get("device").then((s) => fetch("${SITE}/device", { headers: { "x-device-key": s.device.key } })).then((r) => r.json())`);
   assert.equal(references, 2);
   assert(usedBytes < picture.length / 4, `${usedBytes} bytes stored, the picture alone has ${picture.length}`);

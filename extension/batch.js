@@ -28,7 +28,7 @@ async function parts(mode, run) {
 
 const memoryKey = (part) => `part:${part}`;
 
-/** The items of the last copy: [{ part, key, kind, label, pageUrl, thumb, incognito }]. */
+/** The items of the last copy: [{ part, key, id, kind, pageUrl, thumb, incognito }]. */
 export async function batchItems() {
   return (await chrome.storage.session.get("batch")).batch?.items ?? [];
 }

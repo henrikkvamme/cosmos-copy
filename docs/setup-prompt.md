@@ -16,7 +16,7 @@ Set up TasteRef, my design references, as an MCP server. Run all commands yourse
    codex mcp add tasteref --url https://tasteref.henrikkvamme.no/mcp
 2. Check with "claude mcp list" or "codex mcp list" that tasteref is connected or signed in.
 3. Codex only: add this line to ~/.codex/AGENTS.md:
-   Before you design a page or UI, call `contact_sheet` of the `tasteref` MCP server with source `history`. When an image has a strip that says "call note_references", call that tool first.
+   Before you design a page or UI, call `contact_sheet` of the `tasteref` MCP server with source `history`. When I paste a picture for it, call it with source `copied` first, and record the ones I pasted with `note_references`, before you answer.
 4. Do not ask me to restart. Pictures paste into this chat now, and the tasteref tools load the next time you start. Until then, use a pasted picture as it is. End with this one line: Hover a picture, press Option+Shift+C (Alt+C on Windows and Linux), paste it here.
 ```
 

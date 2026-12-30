@@ -122,33 +122,28 @@ export function parseId(value: string | number): string | undefined {
   return match?.[1]?.toLowerCase();
 }
 
-/** The two check digits of a reference id on the strip of a copied image (mod 97, as in an IBAN). */
-export function checkDigits(id: string): string {
-  return String(98n - ((BigInt(id.replace(/^t/, "")) * 100n) % 97n)).padStart(2, "0");
-}
-
 /**
- * The id from the label on the strip of a copied image, such as "cosmos 1850854004-65".
- * `bad` means the check digits are missing or wrong: the label was read wrongly.
+ * The id from the label on a picture that an older extension copied, such as "cosmos 1850854004-65":
+ * the id and two check digits (mod 97, as in an IBAN). A label that was read wrongly gives nothing.
  */
-export function parseLabel(value: string | number): { id: string } | { bad: string } {
-  const text = String(value).trim();
-  // The strip also names this tool after the label, and an agent can send that text along.
-  const match =
-    /^(?:cosmos[\s:-]*)?(\d{1,19})\s*-\s*(\d{2})(?:\s*[^\s\d].*)?$/i.exec(text) ??
-    /^(?:tasteref[\s:-]*)?(t\d{15})\s*-\s*(\d{2})(?:\s*[^\s\d].*)?$/i.exec(text);
+function parseLabel(text: string): string | undefined {
+  const match = /^(?:cosmos|tasteref)?[\s:-]*(t\d{15}|\d{1,19})\s*-\s*(\d{2})(?:\s*[^\s\d].*)?$/i.exec(text);
   const id = match?.[1]?.toLowerCase();
-  return id && checkDigits(id) === match![2] ? { id } : { bad: text };
+  return id && 98n - ((BigInt(id.replace(/^t/, "")) * 100n) % 97n) === BigInt(match![2]!) ? id : undefined;
 }
 
 /**
  * The id from the name of a file that TasteRef saved, such as "cosmos-1277394779.mp4".
- * A video has no strip, and some clients give the agent the file name and not the pixels.
- * The name has no check digits, so the caller must check that the reference exists.
+ * Some clients give the agent the file name and not the pixels.
  */
-export function parseFileName(value: string | number): string | undefined {
-  const text = String(value).trim();
+function parseFileName(text: string): string | undefined {
   return (/(?:^|[\/\\])cosmos-(\d{1,19})\.[a-z0-9]{2,5}$/i.exec(text) ?? /(?:^|[\/\\])tasteref-(t\d{15})\.[a-z0-9]{2,5}$/i.exec(text))?.[1]?.toLowerCase();
+}
+
+/** The id from anything that names a reference. The caller must check that the reference exists. */
+export function anyId(value: string | number): string | undefined {
+  const text = String(value).trim();
+  return parseId(text) ?? parseFileName(text) ?? parseLabel(text);
 }
 
 export const limitSchema = z
