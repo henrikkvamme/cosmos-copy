@@ -691,21 +691,18 @@ try {
     const afterClear = await call(vault, "contact_sheet", { source: "history" });
     check("contact_sheet history: empty after clearing", textOf(afterClear).includes("No pick history yet"), textOf(afterClear));
 
-    // Pasted references with an id strip, and a rejection.
-    check("design: the server instructions name the id strip", instructions.includes("note_references") && instructions.includes("check digits"), instructions);
+    // Pasted references, also with the label of an older extension, and a rejection.
+    check("design: the first 1,500 characters of the instructions say what to do with a paste", instructions.slice(0, 1500).includes("source copied") && instructions.slice(0, 1500).includes("note_references"), instructions);
     const label = (id) => `${id}-${String(98n - ((BigInt(id) * 100n) % 97n)).padStart(2, "0")}`;
-    check("id strip: the check digits match the helper", label("1850854004") === "1850854004-65" && label("9999999999999999999") === "9999999999999999999-50");
     const wrongDigit = label(REAL_ELEMENT).replace(/^\d/, (d) => String((Number(d) + 1) % 10 || 1));
     const misread = await call(vault, "note_references", { task: "Paste task", pasted: [label(first), wrongDigit] });
     check("note_references: a misread label records nothing", misread.isError === true && textOf(misread).includes("Nothing was recorded") && textOf(misread).includes(wrongDigit), textOf(misread));
     const extraDigit = await call(vault, "note_references", { task: "Paste task", pasted: [`${label(first)}0`] });
     check("note_references: a third check digit is a misread", extraDigit.isError === true, textOf(extraDigit));
-    const noCheck = await call(vault, "note_references", { task: "Paste task", pasted: [REAL_ELEMENT] });
-    check("note_references: a pasted id needs its check digits", noCheck.isError === true, textOf(noCheck));
     const stillEmpty = await call(vault, "contact_sheet", { source: "history" });
     check("note_references: the history is still empty", textOf(stillEmpty).includes("No pick history yet"), textOf(stillEmpty));
 
-    const noted = await call(vault, "note_references", { task: "Paste task", pasted: [label(first), `cosmos ${label(REAL_ELEMENT)} · call note_references`] });
+    const noted = await call(vault, "note_references", { task: "Paste task", pasted: [first, `cosmos ${label(REAL_ELEMENT)} · call note_references`] });
     check(
       "note_references: pasted references are the picks, with the next steps",
       !noted.isError && JSON.stringify(noted.structuredContent?.picked) === JSON.stringify([first, REAL_ELEMENT]) && textOf(noted).includes("Next steps") && textOf(noted).includes("do not open a picker"),
@@ -768,12 +765,12 @@ try {
       !unusedOne.isError && unusedEntry.picked.length === 0 && unusedEntry.passed[0].id === REAL_ELEMENT && unusedEntry.passed[0].pass?.because === "unused" && unusedEntry.passed[0].use?.how === "layout of the home screen",
       unusedEntry,
     );
-    // A video has no strip: the name of the copied file holds the id.
+    // The name of a copied file holds the id.
     const byName = await call(vault, "note_references", { task: "Video task", pasted: [`cosmos-${first}.mp4`, `/Users/h/Downloads/Cosmos References/cosmos-${REAL_ELEMENT}.png`] });
     check("note_references: a file name of a copied reference is a pick", !byName.isError && JSON.stringify(byName.structuredContent?.picked) === JSON.stringify([first, REAL_ELEMENT]), textOf(byName));
     const noSuchFile = await call(vault, "note_references", { task: "Video task 2", pasted: ["cosmos-9999999999999999998.mp4"] });
     check("note_references: a file name with an unknown id records nothing", noSuchFile.isError === true && textOf(noSuchFile).includes("Nothing was recorded"), textOf(noSuchFile));
-    const otherName = await call(vault, "note_references", { task: "Video task 2", pasted: [`web-${first}.png`, `cosmos-${first}`] });
+    const otherName = await call(vault, "note_references", { task: "Video task 2", pasted: [`web-${first}.png`] });
     check("note_references: another file name is a misread", otherName.isError === true && textOf(otherName).includes("Nothing was recorded"), textOf(otherName));
     const notAnId = await call(vault, "note_references", { task: "Other task", rejected: ["not an id"] });
     check("note_references: a value that is not an id records nothing", notAnId.isError === true, textOf(notAnId));

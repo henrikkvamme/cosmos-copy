@@ -296,7 +296,7 @@
         {},
         el("li", {}, "Your Google name, email address and picture link, to sign you in."),
         el("li", {}, "Your Cosmos login token, when you connect Cosmos in the extension. With it the server reads your saved references and saves to your collections for the apps you allow. It expires after at most 7 days and the extension renews it."),
-        el("li", {}, "Your pick history: which references you picked, passed and pasted per task, and the style records of your projects with one screenshot each."),
+        el("li", {}, "Your pick history: which references you picked, passed and pasted per task, and the style records of your projects with one screenshot each. It also keeps a list of the last 30 pictures you copied, so your agent knows which one you pasted."),
         el("li", {}, "Your vault: a smaller copy of the pictures and videos you copy, with the page address and title, the image alt text and the time of the copy. To get the original, the server loads it from its address. A small AI model on this server looks at each picture, so that a search finds it by what it shows. For this the picture goes to no other company. Only you and the agents you connect can read your vault. Each file link uses a secret address. You can delete any reference in ", el("a", { href: "/vault" }, "your vault"), "."),
         el("li", {}, "The browsers you connected and the apps you allowed, with their access tokens and the time they were last used."),
       ),

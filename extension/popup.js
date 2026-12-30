@@ -49,9 +49,9 @@ function renderTray(items) {
       remove.innerHTML = X_ICON;
       remove.onclick = async () => {
         try {
-          const { items: left, data, text } = await ask({ type: "popup:remove", part: item.part });
+          const { items: left, data } = await ask({ type: "popup:remove", part: item.part });
           renderTray(left);
-          if (data) await write(data, text);
+          if (data) await write(data);
           else await navigator.clipboard.writeText("");
         } catch (err) {
           trayError(err.message);

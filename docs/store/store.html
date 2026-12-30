@@ -29,7 +29,6 @@
   .scene .composer::before { border-radius: 12px; }
   .attachment { left: 3%; top: 124px; width: 544px; overflow: hidden; border-radius: 16px; box-shadow: 0 0 0 1px #ffffff24; }
   .attachment img { width: 100%; }
-  .attachment .strip { font-size: 17px; line-height: 46px; text-align: center; }
   .scene .agent { left: 55%; top: 157px; width: 42%; }
   .scene .tool { white-space: normal; }
   .scene .tool b { white-space: nowrap; }
@@ -64,7 +63,7 @@
 <template id="paste">
   <div class="headline"><h1>Paste into Claude Code or Codex.</h1></div>
   <div class="panel scene" data-step="3">
-    <div class="attachment"><img alt=""><span class="strip"></span></div>
+    <div class="attachment"><img alt=""></div>
   </div>
 </template>
 <template id="vault">
@@ -129,10 +128,10 @@ window.ready = (async () => {
     focus.classList.add("focus");
   } else if (view === "paste") {
     $(".scene").append(take(".composer"), take(".a3"));
-    // Show the extension's label at reading size, just as the landing demo does.
-    const { idLabel } = await import("/picture.js");
+    $(".a3 .done").textContent = "tasteref - contact_sheet (MCP)";
+    $(".a3 .sub").firstChild.data = "⎿ Found your last copy, ";
+    $(".a3 .sub").lastChild.data = ", in your vault";
     $(".attachment img").src = "/assets/landing/ref-dashboard-orange.webp";
-    $(".attachment .strip").textContent = idLabel($(".a3 b").textContent);
   }
   await Promise.all([...document.images].map(img => img.decode()));
   await document.fonts.ready;

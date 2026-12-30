@@ -67,21 +67,6 @@ function corners(picture, [a, b, c, d], box = { x: 0, y: 0, width: picture.width
   near(picture.at(x + 3, y + height - 4), c, "bottom left");
   near(picture.at(x + width - 4, y + height - 4), d, "bottom right");
 }
-/** The strip under a picture: dark, with light text. */
-function hasStrip(picture, y) {
-  near(picture.at(1, y + 1), [13, 13, 14], "strip");
-  let light = 0;
-  for (let x = 0; x < Math.min(picture.width, 420); x++) for (let row = y; row < picture.height; row++) if (picture.at(x, row)[0] > 150) light += 1;
-  assert(light > 100, `the strip has no text (${light} light pixels)`);
-}
-const LABEL = /^tasteref t(\d{15})-(\d\d) · call note_references$/;
-function ownLabel(text) {
-  const [, digits, check] = LABEL.exec(text) ?? assert.fail(`not a label: ${text}`);
-  // The rule of an IBAN: the number with its check digits is 1 modulo 97.
-  assert.equal(BigInt(digits + check) % 97n, 1n, "check digits");
-  return `t${digits}`;
-}
-
 // ---- Steps ----
 
 const send = (page, message) => page.run(`new Promise((ok) => chrome.runtime.sendMessage("${EXTENSION_ID}", ${JSON.stringify(message)}, (a) => ok(a ?? { none: chrome.runtime.lastError?.message })))`);
@@ -101,7 +86,12 @@ async function press(browser, page, selector, keys = "alt+c") {
   await browser.clearClipboard();
   await browser.hover(page, selector);
   await browser.key(keys);
+  return read(browser);
+}
+/** The clipboard holds a picture and nothing else. */
+async function read(browser) {
   const copied = await browser.clipboard();
+  assert.deepEqual(copied.others, [], "the clipboard holds more than the picture");
   return { ...copied, picture: await decode(copied.png) };
 }
 
@@ -110,35 +100,32 @@ async function press(browser, page, selector, keys = "alt+c") {
 const groups = {
   async pages(browser, server, test) {
     await signIn(browser);
-    await test("a normal page: the original with its strip", async () => {
+    await test("a normal page: the original, with nothing added", async () => {
       const page = await browser.open("https://plain.test/plain");
-      const { picture, text, png } = await press(browser, page, "#one");
-      const id = ownLabel(text);
+      const { picture, png } = await press(browser, page, "#one");
       const [call] = server.calls("/copy");
-      assert.deepEqual({ ...call.body, id }, { id: call.body.id, kind: "image", url: "https://images.test/one.png", pageUrl: "https://plain.test/plain", pageTitle: "Test page", alt: "A test picture", save: true });
-      assert.equal(id, call.body.id);
-      assert.deepEqual([picture.width, picture.height], [1200, 821]);
+      assert.match(call.body.id, /^t\d{15}$/);
+      assert.deepEqual(call.body, { id: call.body.id, kind: "image", url: "https://images.test/one.png", pageUrl: "https://plain.test/plain", pageTitle: "Test page", alt: "A test picture", save: true });
+      assert.deepEqual([picture.width, picture.height], [1200, 800]);
       corners(picture, [RED, GREEN, BLUE, YELLOW], { x: 0, y: 0, width: 1200, height: 800 });
-      hasStrip(picture, 800);
       assert.equal(await via(browser), "page");
-      await writeFile(join(out, "strip.png"), png);
+      await writeFile(join(out, "one.png"), png);
       await until("the toast", async () => (await toastText(page)).startsWith("Copied image."));
       await sleep(150);
       await browser.screenshot(join(out, "toast.png"));
     });
     await test("the same picture again: on the clipboard again, not saved again", async () => {
       const page = await browser.open("https://plain.test/plain");
-      const { text } = await press(browser, page, "#one");
-      assert.equal(ownLabel(text), server.calls("/copy")[0].body.id);
+      const { picture } = await press(browser, page, "#one");
+      assert.equal(picture.width, 1200);
       assert.equal(server.calls("/copy").length, 1);
     });
-    await test("add: two pictures in one, each with its strip", async () => {
+    await test("add: two pictures in one", async () => {
       const page = await browser.open("https://plain.test/plain");
       await press(browser, page, "#one");
-      const { picture, text, png } = await press(browser, page, "#two", "alt+a");
-      const ids = text.split("\n").map(ownLabel);
-      assert.deepEqual(ids, server.calls("/copy").map((call) => call.body.id));
-      assert.equal(ids.length, 2);
+      const { picture, png } = await press(browser, page, "#two", "alt+a");
+      assert.equal(server.calls("/copy").length, 2);
+      assert.deepEqual([picture.width, picture.height], [1872, 948]);
       await writeFile(join(out, "combined.png"), png);
       corners(picture, [RED, GREEN, BLUE, YELLOW], { x: 24, y: 24, width: 1200, height: 800 });
       corners(picture, [PINK, TEAL, TEAL, PINK], { x: 1248, y: 24, width: 600, height: 900 });
@@ -152,9 +139,8 @@ const groups = {
       await sleep(200);
       await browser.screenshot(join(out, "popup.png"));
       await popup.run(`document.querySelector(".thumb .remove").click()`);
-      const { text, png } = await browser.clipboard();
-      assert.equal(ownLabel(text), server.calls("/copy")[1].body.id);
-      assert.equal((await decode(png)).height, 921);
+      const { picture } = await read(browser);
+      assert.deepEqual([picture.width, picture.height], [600, 900]);
       await popup.run(`document.getElementById("gear").click()`);
       await until("the use of the vault", () => popup.run(`document.getElementById("usage").textContent === "700 MB of 1 GB"`));
       assert.deepEqual(await popup.run(`[document.getElementById("email").textContent, document.getElementById("open-account").href, document.getElementById("open-vault").href, [...document.querySelectorAll(".sign-in")].some((a) => a.checkVisibility())]`), ["test@example.com", "https://tasteref.henrikkvamme.no/account", "https://tasteref.henrikkvamme.no/vault", false]);
@@ -177,9 +163,8 @@ const groups = {
         // A new batch for each page, or the second copy would come from the first.
         await browser.worker("chrome.storage.session.clear()");
         const page = await browser.open(url);
-        const { picture, text } = await press(browser, page, "#one");
-        assert.equal(ownLabel(text), server.calls("/copy")[0].body.id);
-        assert.deepEqual([picture.width, picture.height], [1200, 821]);
+        const { picture } = await press(browser, page, "#one");
+        assert.deepEqual([picture.width, picture.height], [1200, 800]);
         await until("the way", async () => (await via(browser)) !== undefined);
         assert.equal(await via(browser), way);
         assert.equal(await page.run(`document.querySelectorAll("iframe").length`), 0, "the frame stays in the page");
@@ -201,8 +186,8 @@ const groups = {
           return Promise.reject(new Error("Cannot access contents of the page. Extension manifest must request permission to access the respective host."));
         };
       })()`);
-      const { text } = await press(browser, page, "#one");
-      assert.equal(ownLabel(text), server.calls("/copy")[0].body.id);
+      await press(browser, page, "#one");
+      assert.equal(server.calls("/copy").length, 1);
       assert.equal(await browser.worker("refused"), 3);
       server.state.requests.length = 0; // The next test looks at its own copy.
       page.close();
@@ -218,31 +203,27 @@ const groups = {
       assert.equal((await browser.worker(mark))[1], "TasteRef");
       page.close();
     });
-    await test("a video: a still frame with a strip", async () => {
+    await test("a video: a still frame", async () => {
       const page = await browser.open("https://plain.test/video");
-      const { picture, text } = await press(browser, page, "#video");
+      const { picture } = await press(browser, page, "#video");
       assert.equal(server.calls("/copy")[0].body.kind, "video");
-      assert.equal(ownLabel(text), server.calls("/copy")[0].body.id);
-      assert.deepEqual([picture.width, picture.height], [1280, 741]);
+      assert.deepEqual([picture.width, picture.height], [1280, 720]);
       near(picture.at(600, 300), TEAL, "the still frame");
-      hasStrip(picture, 720);
     });
-    await test("a very large picture: smaller, at most 2576 px with its strip", async () => {
+    await test("a very large picture: smaller, at most 2576 px", async () => {
       const page = await browser.open("https://plain.test/big");
       const { picture } = await press(browser, page, "#big");
-      assert.deepEqual([picture.width, picture.height], [2576, 1288 + 42]);
+      assert.deepEqual([picture.width, picture.height], [2576, 1288]);
       corners(picture, [RED, GREEN, BLUE, YELLOW], { x: 0, y: 0, width: 2576, height: 1288 });
-      hasStrip(picture, 1288);
     });
     await test("a failed download: the pixels from the screen, also in the vault", async () => {
       server.state.copy = "failed";
       const page = await browser.open("https://plain.test/plain");
-      const { picture, text } = await press(browser, page, "#one");
-      assert.deepEqual([picture.width, picture.height], [600, 421]);
+      const { picture } = await press(browser, page, "#one");
+      assert.deepEqual([picture.width, picture.height], [600, 400]);
       corners(picture, [RED, GREEN, BLUE, YELLOW], { x: 0, y: 0, width: 600, height: 400 });
-      hasStrip(picture, 400);
       const [upload] = await until("the upload", () => server.calls("/vault/upload").length && server.calls("/vault/upload"));
-      assert.equal(upload.meta.id, ownLabel(text));
+      assert.equal(upload.meta.id, server.calls("/copy").at(-1).body.id);
       assert.equal(upload.meta.kind, "image");
       assert.equal(upload.meta.sourceUrl, "https://images.test/one.png");
     });
@@ -250,16 +231,13 @@ const groups = {
       const page = await browser.open("https://plain.test/plain");
       await browser.hover(page, "#two");
       await browser.key("alt+c");
-      const { picture, text } = await (async () => {
-        await sleep(150);
-        await browser.clearClipboard();
-        await browser.hover(page, "#one");
-        await browser.key("alt+a");
-        await until("both", async () => String(await browser.x("xclip", "-selection", "clipboard", "-o", "-t", "UTF8_STRING").catch(() => "")).includes("\n"));
-        const copied = await browser.clipboard();
-        return { ...copied, picture: await decode(copied.png) };
-      })();
-      assert.equal(text.split("\n").length, 2);
+      await sleep(150);
+      await browser.hover(page, "#one");
+      await browser.key("alt+a");
+      const picture = await until("both", async () => {
+        const now = (await read(browser).catch(() => null))?.picture;
+        return now?.width > 700 && now;
+      });
       corners(picture, [PINK, TEAL, TEAL, PINK], { x: 24, y: 24, width: 300, height: 450 });
     });
   },
@@ -269,17 +247,17 @@ const groups = {
     await test("a slow server: the pixels from the screen after 4 seconds", async () => {
       server.state.copy = "slow";
       const page = await browser.open("https://plain.test/plain");
-      const { picture, text, ms } = await press(browser, page, "#one");
+      const { picture, ms } = await press(browser, page, "#one");
       assert(ms > 3000 && ms < 6000, `${ms} ms`);
-      assert.equal(picture.height, 421);
+      assert.equal(picture.height, 400);
       const [upload] = await until("the upload", () => server.calls("/vault/upload").length && server.calls("/vault/upload"));
-      assert.equal(upload.meta.id, ownLabel(text));
+      assert.equal(upload.meta.id, server.calls("/copy").at(-1).body.id);
     });
     await test("a full vault: the copy lands, and the toast says that it was not saved", async () => {
       server.state.copy = "full";
       const page = await browser.open("https://plain.test/plain");
-      const { picture, text } = await press(browser, page, "#two");
-      assert.deepEqual([picture.width, picture.height, text], [600, 900, ""]);
+      const { picture } = await press(browser, page, "#two");
+      assert.deepEqual([picture.width, picture.height], [600, 900]);
       await until("the link", async () => (await toastLink(page)) === "https://tasteref.henrikkvamme.no/vault");
       assert.match(await toastText(page), /vault is full/);
     });
@@ -289,11 +267,11 @@ const groups = {
     await test("the install opens /welcome", async () => {
       await until("the welcome page", async () => (await browser.targets()).some((t) => t.url === "https://tasteref.henrikkvamme.no/welcome"));
     });
-    await test("not signed in: the pixels, no strip, no request, a link to /welcome", async () => {
+    await test("not signed in: the pixels, no request, a link to /welcome", async () => {
       const page = await browser.open("https://plain.test/cut");
-      const { picture, text } = await press(browser, page, "#one");
+      const { picture } = await press(browser, page, "#one");
       // The parent cuts the picture: 300 x 200 CSS pixels, twice that on this dense screen.
-      assert.deepEqual([picture.width, picture.height, text], [600, 400, ""]);
+      assert.deepEqual([picture.width, picture.height], [600, 400]);
       corners(picture, [RED, RED, RED, RED]);
       await until("the link", async () => (await toastLink(page)) === "https://tasteref.henrikkvamme.no/welcome");
       assert.deepEqual(server.state.requests, []);
@@ -330,7 +308,7 @@ const groups = {
       const { device } = await browser.worker(`chrome.storage.local.get("device")`);
       assert(!JSON.stringify([before, after]).includes(device.key), "the page got the key");
     });
-    await test("a private window: the pixels, no strip, no request", async () => {
+    await test("a private window: the pixels, no request", async () => {
       server.state.requests.length = 0;
       const known = new Set((await browser.targets()).map((t) => t.id));
       await browser.key("ctrl+shift+n");
@@ -338,8 +316,7 @@ const groups = {
       const page = await browser.attach((t) => t.id === target.id);
       await page.send("Page.navigate", { url: "https://plain.test/plain" });
       await until("the page", () => page.run(`document.images.length === 2 && [...document.images].every((i) => i.complete && i.naturalWidth)`).catch(() => false));
-      const { text, picture } = await press(browser, page, "#one");
-      assert.equal(text, "");
+      const { picture } = await press(browser, page, "#one");
       assert.equal(picture.width, 1200); // 600 CSS pixels on the dense screen
       await until("the toast", async () => /Private window: not saved/.test(await toastText(page)));
       assert.deepEqual(server.state.requests, []);
@@ -363,9 +340,9 @@ const groups = {
       await until("the script", () => browser.worker(`chrome.scripting.getRegisteredContentScripts().then((s) => s.length === 1)`));
       const page = await browser.open("https://www.cosmos.so/e/1850854004");
       server.state.requests.length = 0;
-      const { picture, text } = await press(browser, page, "#one", "c");
-      assert.equal(text, "cosmos 1850854004-65 · call note_references");
-      assert.deepEqual([picture.width, picture.height], [1200, 821]);
+      const { picture } = await press(browser, page, "#one", "c");
+      assert.equal(server.calls("/copy").at(-1).body.elementId, "1850854004");
+      assert.deepEqual([picture.width, picture.height], [1200, 800]);
       assert.equal(server.calls("/copy")[0].body.save, false);
     });
     const loginToCosmos = (seconds) =>
@@ -430,17 +407,17 @@ const groups = {
       await browser.worker("chrome.storage.session.clear()");
       server.state.cosmosCalls.length = 0;
       const page = await browser.open("https://www.cosmos.so/explore");
-      const { text } = await press(browser, page, "#one", "c");
-      assert.equal(text, "cosmos 1850854004-65 · call note_references");
+      await press(browser, page, "#one", "c");
+      assert.equal(server.calls("/copy").at(-1).body.elementId, "1850854004");
       await until("the save", () => server.state.cosmosCalls.some((call) => call.field === "editElementsConnectionsToClusters"));
     });
     await test("C on cosmos.so when our server has no picture: from the CDN of Cosmos", async () => {
       server.state.copy = "failed";
       await browser.worker("chrome.storage.session.clear()");
       const page = await browser.open("https://www.cosmos.so/e/1850854004");
-      const { picture, text } = await press(browser, page, "#one", "c");
-      assert.equal(text, "cosmos 1850854004-65 · call note_references");
-      assert.equal(picture.height, 821);
+      const { picture } = await press(browser, page, "#one", "c");
+      assert.equal(server.calls("/copy").at(-1).body.elementId, "1850854004");
+      assert.equal(picture.height, 800);
       assert.equal(server.calls("/vault/upload").length, 0);
     });
   },
@@ -496,11 +473,6 @@ async function runGroup(name) {
   }
 }
 
-// The label rule, with the example of the README.
-globalThis.OffscreenCanvas = class { getContext() { return {}; } };
-const { idLabel } = await import(join(EXTENSION, "picture.js"));
-assert.equal(idLabel("1850854004"), "cosmos 1850854004-65 · call note_references");
-assert.equal(idLabel("t12"), null);
 
 const queue = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(groups);
 await Promise.all(Array.from({ length: AT_ONCE }, async () => {

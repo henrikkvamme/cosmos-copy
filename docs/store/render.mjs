@@ -1,7 +1,10 @@
 // From the repository root, with the dependencies in server/ installed:
 // CHROMIUM=$(which chromium) node docs/store/render.mjs
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 
 const server = createRequire(new URL("../../server/package.json", import.meta.url));
@@ -10,13 +13,19 @@ const sharp = server("sharp");
 const here = import.meta.dirname;
 const pages = here + "/../../server/pages";
 const extension = here + "/../../extension";
+// The store pictures use parts of the landing page before its redesign, so take it from that commit.
+const old = mkdtempSync(tmpdir() + "/tasteref-landing-");
+execFileSync("tar", ["x", "-C", old], {
+  input: execFileSync("git", ["archive", "7a26657", "server/pages/landing"], { cwd: here + "/../..", maxBuffer: 1e9 }),
+});
+const landing = old + "/server/pages/landing";
 const origin = "https://tasteref.henrikkvamme.no";
 
 // Local sample data for the real vault page. Count and size come from the files.
 const names = ["editorial-pink", "interior", "glass-blue"];
 const items = await Promise.all(names.map(async name => {
   const thumb = "/assets/landing/ref-" + name + ".webp";
-  const { width, height, size } = await sharp(await readFile(pages + thumb.slice(7))).metadata();
+  const { width, height, size } = await sharp(await readFile(landing + thumb.slice(15))).metadata();
   return {
     id: name, thumb, width, height, size, kind: "image",
     pageUrl: "https://github.com/henrikkvamme/cosmos-copy/blob/main/server/pages" + thumb.slice(7),
@@ -34,14 +43,14 @@ async function local(route) {
   if (pathname === "/account/api/vault") return route.fulfill({ json: vault });
   if (pathname === "/account/api/me") return route.fulfill({ json: {} });
   if (pathname === "/favicon.ico") return route.fulfill({ status: 204 });
+  if (pathname.startsWith("/assets/landing/")) return route.fulfill({ path: landing + pathname.slice(15) });
   if (pathname.startsWith("/assets/")) return route.fulfill({ path: pages + pathname.slice(7) });
   const path = {
     "/": here + "/store.html",
-    "/landing": pages + "/landing/index.html",
+    "/landing": landing + "/index.html",
     "/vault": pages + "/vault.html",
     "/welcome": pages + "/welcome.html",
     "/content.js": extension + "/content.js",
-    "/picture.js": extension + "/picture.js",
   }[pathname];
   return path ? route.fulfill({ path }) : route.abort();
 }
@@ -85,7 +94,7 @@ try {
     // Check text that can outgrow its container when the page or system fonts change.
     for (const frame of page.frames()) {
       const clipped = await frame.evaluate(() => {
-        const elements = document.querySelectorAll("h1, .strip, .agent, .attachment, .say, .wall, .cursor, .ref, time, figcaption a, #view > *, #cosmos-copy-toast");
+        const elements = document.querySelectorAll("h1, .agent, .attachment, .say, .wall, .cursor, .ref, time, figcaption a, #view > *, #cosmos-copy-toast");
         return [...elements].filter(el => {
           const box = el.getBoundingClientRect();
           if (!box.width) return false;
@@ -105,4 +114,5 @@ try {
   }
 } finally {
   await browser.close();
+  rmSync(old, { recursive: true });
 }

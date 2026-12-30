@@ -3,7 +3,7 @@ import { handleClipboardMessage, writeClipboard } from "./clipboard.js";
 import { cosmos } from "./cosmos.js";
 import { DEFAULT_SETTINGS, SERVER } from "./defaults.js";
 import { call, connect, cosmosGranted, disconnect, isConnected, post, readDevice, relay, startLinking } from "./link.js";
-import { compose, crop, dataUrl, idLabel, MAX_PARTS, thumbnail } from "./picture.js";
+import { compose, crop, dataUrl, MAX_PARTS, thumbnail } from "./picture.js";
 
 // The clipboard does not wait longer than this for the original: then the pixels from the screen go
 // on it. Without such pixels there is nothing else to give, so the original gets more time.
@@ -130,9 +130,12 @@ async function screenPixels(tab, found) {
 
 // ---- The original ----
 
-/** The original through our server, which can also save it. A video gives a still frame. */
-async function original(tab, media, id, save, signal) {
-  const res = await post("/copy", { id, kind: media.kind, url: media.url, pageUrl: media.pageUrl, pageTitle: tab.title, alt: media.alt, save }, signal);
+/**
+ * The original through our server, which can also save it. A video gives a still frame. The server
+ * lists the last copies, also the ones of Cosmos, so an agent can find out which one was pasted.
+ */
+async function original(tab, media, id, elementId, save, signal) {
+  const res = await post("/copy", { id, elementId, kind: media.kind, url: media.url, pageUrl: media.pageUrl, pageTitle: tab.title, alt: media.alt, save }, signal);
   const blob = await res.blob();
   (await createImageBitmap(blob)).close(); // Fails here when the browser cannot read it.
   return { blob, saved: res.headers.get("x-saved") };
@@ -154,8 +157,9 @@ async function upload(tab, media, id, blob) {
 }
 
 /**
- * Gets the picture of a copy: { blob, label, saved, status }. `saved` is true, false or a promise of
- * it for an upload that still runs. `status` says why it is not in the vault.
+ * Gets the picture of a copy: { blob, id, saved, status }. `id` is the reference, when there is one.
+ * `saved` is true, false or not known yet, for an upload that still runs. `status` says why it is
+ * not in the vault.
  */
 async function getPicture(tab, found, screen, prefs) {
   const elementId = found.elementId;
@@ -174,24 +178,24 @@ async function getPicture(tab, found, screen, prefs) {
   try {
     const source = elementId ? { ...media, ...(await limited(cosmos.media(elementId), limit)) } : media;
     if (!source.url) throw new Error("The picture has no address of its own");
-    const { blob, saved } = await original(tab, source, id, save, limit);
-    if (elementId) return { blob, label: idLabel(elementId) };
+    const { blob, saved } = await original(tab, source, id, elementId, save, limit);
+    if (elementId) return { blob, id: elementId };
     if (!save) return { blob };
     if (saved === "full") return { blob, saved: false, status: "full" };
     if (saved === "0") return { blob, saved: false, status: "The server did not save it" };
-    return { blob, saved: true, label: idLabel(id) };
+    return { blob, saved: true, id };
   } catch (err) {
     lost = err;
     console.warn("TasteRef: no original:", err);
   }
   const blob = screen ?? (elementId ? await fromCosmos(elementId) : null);
   if (!blob) throw lost;
-  if (elementId) return { blob, label: idLabel(elementId) };
+  if (elementId) return { blob, id: elementId };
   // The key is not connected any more: the same as before the sign-in.
   if (!(await isConnected())) return { blob, status: "signed-out" };
   if (!save) return { blob };
   if (isFull(lost)) return { blob, saved: false, status: "full" };
-  return { blob, label: idLabel(id), upload: () => upload(tab, media, id, blob) };
+  return { blob, id, upload: () => upload(tab, media, id, blob) };
 }
 
 const limited = (promise, signal) =>
@@ -220,19 +224,14 @@ function reserveClipboard() {
   return { turn, release };
 }
 
-/** The clipboard picture and its text for these items. Items whose picture is gone are left out. */
+/** The clipboard picture for these items. Items whose picture is gone are left out. */
 async function render(items, added) {
   const parts = [];
   for (const item of items) {
     const blob = item.part === added?.item.part ? added.blob : await pictureOf(item);
-    if (blob) parts.push({ item, blob, label: item.label });
+    if (blob) parts.push({ item, blob });
   }
-  return {
-    items: parts.map(({ item }) => item),
-    blob: parts.length ? await compose(parts) : null,
-    // An app that takes no picture, such as a plain terminal, pastes the IDs.
-    text: parts.map(({ label }) => label).filter(Boolean).join("\n"),
-  };
+  return { items: parts.map(({ item }) => item), blob: parts.length ? await compose(parts.map(({ blob }) => blob)) : null };
 }
 
 /** Puts the picture on the clipboard, alone or with the ones of the last copy. Returns the number of pictures. */
@@ -240,8 +239,8 @@ async function putOnClipboard(tab, added, add) {
   // The same reference again takes the place of the first one.
   const before = add ? (await batchItems()).filter((item) => item.part !== added.item.part && !(added.item.key && item.key === added.item.key)) : [];
   if (before.length >= MAX_PARTS) throw new Error(`One picture holds at most ${MAX_PARTS} references.`);
-  const { items, blob, text } = await render([...before, added.item], added);
-  const via = await writeClipboard(tab, blob, text);
+  const { items, blob } = await render([...before, added.item], added);
+  const via = await writeClipboard(tab, blob);
   await saveBatch(items, added);
   if (!tab.incognito) await chrome.storage.local.set({ lastCopyAt: Date.now() });
   await chrome.storage.session.set({ lastWrite: via });
@@ -252,9 +251,9 @@ function removeFromClipboard(part) {
   const slot = reserveClipboard();
   return slot.turn
     .then(async () => {
-      const { items, blob, text } = await render((await batchItems()).filter((item) => item.part !== part));
+      const { items, blob } = await render((await batchItems()).filter((item) => item.part !== part));
       await saveBatch(items);
-      return { items, data: blob && (await dataUrl(blob)), text };
+      return { items, data: blob && (await dataUrl(blob)) };
     })
     .finally(slot.release);
 }
@@ -296,16 +295,16 @@ const running = new Map();
 /** The reference of this copy as { item, blob }: from the last copy when it is still there, else new. */
 async function reference(tab, found, screen, prefs, key) {
   if (key && !tab.incognito && (await isConnected())) {
-    const item = (await batchItems()).find((other) => other.key === key && other.label && other.saved !== false);
+    const item = (await batchItems()).find((other) => other.key === key && other.id && other.saved !== false);
     const blob = item && (await pictureOf(item));
     if (blob) return { item, blob };
   }
-  const { blob, label, saved, status, upload } = await getPicture(tab, found, screen, prefs);
+  const { blob, id, saved, status, upload } = await getPicture(tab, found, screen, prefs);
   const item = {
     part: crypto.randomUUID(),
     key,
+    id,
     kind: found.media.kind,
-    label: label ?? undefined,
     saved,
     pageUrl: tab.incognito ? undefined : found.media.pageUrl,
     thumb: await thumbnail(blob),

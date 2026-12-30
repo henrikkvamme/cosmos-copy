@@ -26,7 +26,7 @@ HOW IT WORKS
 
 WHAT YOU GET
 • The picture on your clipboard, in the best quality the site offers
-• A small ID strip under each picture, so your agent knows which reference it is
+• A clean picture with nothing added: your agent finds it in your vault by itself
 • Several references in one paste, with Option+Shift+A (Alt+A on Windows and Linux)
 • A vault you can look through, and delete from, at any time
 • A connection to your agent (MCP), set up with one prompt and one click
@@ -57,7 +57,7 @@ Copy the image or video under the cursor as a design reference for the user's AI
 | --- | --- |
 | `activeTab` | When the user presses the shortcut, the extension finds the image or video under the cursor in that tab and takes its pixels from a capture of the visible tab when the original file cannot be loaded. |
 | `scripting` | Adds the script that finds the picture under the cursor and shows the "Copied" message, in the tab where the user pressed the shortcut. After the user connects Cosmos, it also runs the C key on cosmos.so. |
-| `clipboardWrite` | Puts the picture and its reference ID on the clipboard. This is the main function. |
+| `clipboardWrite` | Puts the picture on the clipboard. This is the main function. |
 | `storage` | Keeps the settings, the connection to the user's vault and the references of the last copy, so that the user can add to them. |
 | `alarms` | Renews the connection to the vault, and tries again later when the server did not answer. |
 | `cookies` (optional) | Asked for only when the user clicks "Connect Cosmos". Reads the Cosmos login on cosmos.so, so that the user's own collections can be read and saved to. |

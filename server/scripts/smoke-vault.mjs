@@ -71,6 +71,7 @@ const textOf = (result) => (result.content ?? []).filter((c) => c.type === "text
 const imagesOf = (result) => (result.content ?? []).filter((c) => c.type === "image");
 const call = (client, name, args = {}) => client.callTool({ name, arguments: args });
 const idsOf = (result) => (result.structuredContent?.references ?? []).map((r) => String(r.id));
+const COPIED_ELEMENT = "900003";
 const newId = () => `t${String(BigInt(`0x${randomBytes(8).toString("hex")}`) % 10n ** 15n).padStart(15, "0")}`;
 const checkDigits = (id) => String(98n - ((BigInt(id.slice(1)) * 100n) % 97n)).padStart(2, "0");
 const meta = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -136,6 +137,13 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 20));
     const second = await upload(key, { id: idBlue, kind: "image", pageUrl: "https://www.awwwards.com/sites/blue", pageTitle: "Blue dashboard" }, blue);
     check("upload of a JPEG works", second.status === 200 && second.body.id === idBlue, second);
+    // An element of Cosmos that the extension copied is in the list of copies, also when the download fails.
+    const element = await fetch(`${base}/copy`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-device-key": key },
+      body: JSON.stringify({ id: newId(), elementId: COPIED_ELEMENT, kind: "image", url: "http://nothing.invalid/a.png", save: false }),
+    });
+    check("a copy of a Cosmos element with no picture gives 422", element.status === 422, element.status);
     // The server answers 413 and closes the connection. A client that still sends sees a broken connection.
     const tooLarge = await upload(key, { id: newId(), kind: "image" }, Buffer.alloc(26 * 1024 * 1024, 1)).catch(() => ({ status: 413 }));
     check("an image over 25 MB is refused", tooLarge.status === 413, tooLarge);
@@ -241,8 +249,13 @@ try {
     const label = `tasteref ${idRed}-${checkDigits(idRed)} · call note_references`;
     const noted = await call(client, "note_references", { task: "smoke landing page", pasted: [label] });
     check("note_references accepts the label of an own item", !noted.isError, textOf(noted));
+    // The last copies: how an agent finds out which reference was pasted.
+    const copies = await call(client, "contact_sheet", { source: "copied" });
+    const listedCopies = [...textOf(copies).matchAll(/^(\d+)\. \[(\w+)\].*\(copied \d+ min ago\)/gm)].map((m) => m[2]);
+    check("contact_sheet copied: own items and a Cosmos element, newest first, the repeated copy once", listedCopies.join() === [COPIED_ELEMENT, idBlue, idRed].join() && imagesOf(copies).length === 1, textOf(copies));
+    check("contact_sheet copied: the next step is note_references", /call note_references now, before you answer, with the task and their ids in pasted/.test(textOf(copies)) && !/start_picks/.test(textOf(copies)), textOf(copies));
     const badLabel = await call(client, "note_references", { task: "smoke landing page", pasted: [`tasteref ${idRed}-${checkDigits(idRed) === "11" ? "12" : "11"}`] });
-    check("note_references refuses wrong check digits", badLabel.isError === true || /check digits|read wrongly|not recorded/i.test(textOf(badLabel)), textOf(badLabel));
+    check("note_references refuses wrong check digits", badLabel.isError === true || /Nothing was recorded/.test(textOf(badLabel)), textOf(badLabel));
 
     const picks = await call(client, "start_picks", { task: "smoke picks", candidates: [idRed, idBlue] });
     const link = /https?:\/\/\S+\/p\/[A-Za-z0-9_-]{43}/.exec(textOf(picks))?.[0];
