@@ -1,4 +1,41 @@
-/* Type, brand, keycaps and the primary pill come from the landing page. */
+/* The welcome page. It has its own styles: the landing page changes its look, and this page must not change with it. */
+:root {
+  --surface: #17171a;
+  --surface2: #202024;
+  --border: #2a2a2f;
+  --text: #ededee;
+  --accent: #c6e33a;
+  --on-accent: #111113;
+  --r: 20px;
+  --gutter: clamp(20px, 4vw, 48px);
+  --out: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: #0d0d0e; color: var(--text); font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+h1, p { margin: 0; }
+h1 { font-weight: 600; letter-spacing: -0.035em; line-height: 1.04; text-wrap: balance; }
+img { display: block; max-width: 100%; height: auto; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; letter-spacing: -0.015em; }
+
+/* The corners of a button, its tile and its keys have the proportion of the logo: 22.5% of the height. */
+.pill { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 8px 0 20px; border-radius: 11px; font-size: 15px; font-weight: 500; white-space: nowrap; transition: transform 0.5s var(--out), background 0.25s, box-shadow 0.35s; }
+.pill .arrow { width: 32px; height: 32px; padding: 9px; border-radius: 7px; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.pill .arrow path { transform-origin: 50% 50%; transition: transform 0.45s var(--out); }
+a.pill:hover .arrow path { transform: rotate(45deg); }
+.pill:active { transform: scale(0.97); transition-duration: 0.1s; }
+.pill.primary { background: var(--accent); color: var(--on-accent); }
+.pill.primary .arrow { background: var(--on-accent); stroke: var(--accent); }
+.pill.primary:hover { background: #d6ee5e; box-shadow: 0 10px 44px -6px rgba(198, 227, 58, 0.55); }
+
+kbd { display: inline-flex; align-items: center; justify-content: center; height: 44px; border-radius: 12px; background: linear-gradient(#2b2b30, #1c1c20); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 3px 0 #050506; font: 500 19px/1 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+.keys { display: inline-flex; gap: 6px; padding: 8px 8px 11px; border-radius: 20px; background: rgba(13, 13, 14, 0.6); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07); }
+.keys kbd:last-child { background: var(--accent); color: var(--on-accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 3px 0 color-mix(in oklab, var(--accent), #000 55%); }
+
 .welcome {
   position: relative;
   isolation: isolate;
@@ -96,3 +133,4 @@ textarea {
 
 /* Text for a screen reader only. */
 .vh { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

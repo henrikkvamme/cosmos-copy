@@ -82,6 +82,10 @@ async function run(width, height) {
     // The class came from the landing page once, and went away there.
     assert.ok(await page.evaluate(() => [...document.querySelectorAll(".vh")].every((node) => node.offsetWidth <= 1)), `${width} ${file}: text for a screen reader is visible`);
     assert.deepEqual(layout, { fits: true, clipped: [], covered: "0/9" }, `${width} ${file}: ${JSON.stringify(layout)}`);
+    // The page once borrowed the styles of the landing page, and a redesign there made the text here black on black.
+    const [light, sheets] = await page.evaluate(() => [Number(/\d+/.exec(getComputedStyle(document.querySelector("h1")).color)), [...document.styleSheets].map((sheet) => new URL(sheet.href).pathname)]);
+    assert.ok(light > 200, `${width} ${file}: the heading is dark on dark`);
+    assert.deepEqual(sheets, ["/assets/welcome.css"]);
     if (shots) await page.screenshot({ path: join(shots, `${width}-${file}.png`), animations: "disabled" });
     console.log("ok  ", width, file);
   };
